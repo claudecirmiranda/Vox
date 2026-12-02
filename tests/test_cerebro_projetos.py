@@ -170,3 +170,45 @@ def test_formato_novo_com_manifesto(tmp_path):
     uuids = {c["uuid"] for c in ler_exportacao(pasta)}
     assert uuids == {UUID_A, UUID_B, UUID_C, "vazia"}
     assert len(ler_exportacao(pasta / "conversations-000.zip")) == 4
+
+
+def test_artefatos_e_projetos_do_formato_novo(tmp_path):
+    pasta = tmp_path / "workspace" / "cerebro"
+    pasta.mkdir(parents=True)
+    (pasta / "projetos.json").write_text(json.dumps(MAPA, ensure_ascii=False), encoding="utf-8")
+    baixados = tmp_path / "downloads"
+    baixados.mkdir()
+    art_html = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa"
+    art_doc = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb"
+    art_solto = "cccccccc-3333-4333-8333-cccccccccccc"
+    conversa = dict(EXPORT[0])
+    conversa["chat_messages"] = EXPORT[0]["chat_messages"] + [
+        {"sender": "assistant", "created_at": "2026-11-26T14:00:00Z",
+         "content": [{"type": "tool_result", "content": [{"type": "text", "text": json.dumps({"slug": art_html})}]},
+                     {"type": "text", "text": f"Publicado: https://claude.ai/artifact/{art_doc}"}]}]
+    conversa["project_uuid"] = "dddddddd-4444-4444-8444-dddddddddddd"
+    with zipfile.ZipFile(baixados / "conversations-000.zip", "w") as z:
+        z.writestr("conversations.json", json.dumps([conversa, EXPORT[1]]))
+    with zipfile.ZipFile(baixados / "frames-000.zip", "w") as z:
+        z.writestr(f"artifacts/{art_html}/artifact.json", json.dumps({"id": art_html, "kind": "html", "active_version": "200-bbbb"}))
+        z.writestr(f"artifacts/{art_html}/versions/100-aaaa.html", "<title>Guia antigo</title>v1")
+        z.writestr(f"artifacts/{art_html}/versions/200-bbbb.html", "<html><title>Guia de migração</title>v2</html>")
+        z.writestr(f"artifacts/{art_doc}/artifact.json", json.dumps({"id": art_doc, "kind": "doc"}))
+        z.writestr(f"artifacts/{art_doc}/page.md", "# Roadmap da migração\n\nFase 1")
+        z.writestr(f"artifacts/{art_doc}/comments.json", "[]")
+        z.writestr(f"artifacts/{art_solto}/artifact.json", json.dumps({"id": art_solto}))
+        z.writestr(f"artifacts/{art_solto}/versions/1-x.html", "<title>Página solta</title>")
+    with zipfile.ZipFile(baixados / "projects-000.zip", "w") as z:
+        z.writestr("projects/dddddddd.json", json.dumps({
+            "uuid": "dddddddd-4444-4444-8444-dddddddddddd", "name": "Projeto no claude.ai",
+            "prompt_template": "Responda como arquiteto.", "docs": [{"filename": "contexto.md", "content": "Contexto"}]}))
+    c = Cerebro.abrir(pasta)
+    rel = importar(c, baixados / "conversations-000.zip")
+    assert rel.artefatos == 3 and rel.artefatos_ligados == 2 and rel.projetos_claude == 1
+    projeto = c.pasta / c.projeto("atlas").pasta_relativa / "arquivos"
+    assert (projeto / "artefatos" / "guia-de-migracao.html").read_text() .endswith("v2</html>")   # versão ativa
+    assert (projeto / "artefatos" / "roadmap-da-migracao.md").exists()
+    assert (c.pasta / "sem-projeto" / "arquivos" / "artefatos" / "pagina-solta.html").exists()
+    assert "Responda como arquiteto." in (projeto / "projeto-claude" / "PROJETO.md").read_text(encoding="utf-8")
+    assert (projeto / "projeto-claude" / "contexto.md").read_text(encoding="utf-8") == "Contexto"
+    assert "artefatos/guia-de-migracao.html" in abrir_projeto(c, "atlas")

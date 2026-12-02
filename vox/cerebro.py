@@ -39,14 +39,15 @@ from claude_agent_sdk import (
 )
 
 from .brain import Cerebro as CerebroDeProjetos
-from .brain.ferramentas import FERRAMENTAS_CEREBRO
 from .brain.ferramentas import criar_ferramentas as ferramentas_do_cerebro
+from .brain.ferramentas import criar_ferramentas_quadro
+from .brain.quadro import Quadro
 from .config import Config
-from .entregas import FERRAMENTAS_ENTREGA, Entregas
+from .entregas import Entregas
 from .contas import Contas
-from .contas.ferramentas import LEITURA as LEITURA_CONTAS
 from .contas.ferramentas import criar_ferramentas as ferramentas_de_contas
-from .memoria import FERRAMENTAS_MEMORIA, Memoria
+from .memoria import Memoria
+from .registro import ROTULO_RISCO, Politica, obter
 from .uso import ContadorDeTurno, MonitorDeUso
 
 # As ferramentas de `sem_confirmacao` são aprovadas antes do callback de
@@ -73,6 +74,7 @@ class Cerebro:
         self.entregas = Entregas(cfg.caminho(cfg.claude.workspace), pasta)
         pasta_cerebro = cfg.caminho(cfg.cerebro.pasta)
         self.projetos = CerebroDeProjetos.abrir(pasta_cerebro) if (pasta_cerebro / "projetos.json").exists() else None
+        self.quadro = Quadro.abrir(pasta_cerebro, self._nome_do_projeto)
         self._cliente: ClaudeSDKClient | None = None
         self.ultimo_custo_usd: float | None = None
         self.sessao_id: str | None = None
@@ -81,18 +83,22 @@ class Cerebro:
         # chamado para toda ferramenta que o Claude vai usar: (nome, entrada)
         self.ao_usar_ferramenta: Callable[[str, dict[str, Any]], None] | None = None
         self._aprovadas: set[str] = set()   # tool_use_ids já confirmados pelo hook
+        self._politica: Politica | None = None
+        self._servidor_vox_ferramentas: list[Any] | None = None
 
     def _opcoes(self, retomar: str | None) -> ClaudeAgentOptions:
         if os.environ.pop("ANTHROPIC_API_KEY", None):
             print("[vox] ANTHROPIC_API_KEY ignorada: usando o login do seu plano Claude.")
         ferramentas = list(self.cfg.claude.ferramentas)
+        servidor = self._servidor_vox()             # antes da política: define as ferramentas "vox" ativas
         opcoes = dict(
             model=self.cfg.claude.modelo,
             cwd=str(self.cfg.caminho(self.cfg.claude.workspace)),
             setting_sources=["project"],              # carrega workspace/CLAUDE.md (persona)
             tools=ferramentas,                        # ferramentas nativas disponíveis
             allowed_tools=self._livres(),             # aprovadas sem perguntar
-            mcp_servers={"vox": self._servidor_vox()},
+            disallowed_tools=self.politica.bloqueadas(self.ferramentas_disponiveis()),  # "nunca"
+            mcp_servers={"vox": servidor},
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[self._hook_pre_ferramenta], timeout=240)]},
             can_use_tool=self._can_use_tool,          # rede de segurança, se o CLI ainda perguntar
             include_partial_messages=True,
@@ -112,8 +118,10 @@ class Cerebro:
         ferramentas = self.memoria.ferramentas() + self.entregas.ferramentas(lambda: self.sessao_id)
         if self.projetos:
             ferramentas += ferramentas_do_cerebro(self.projetos)
+        ferramentas += criar_ferramentas_quadro(self.quadro)
         if self.contas.conectadas():
             ferramentas += ferramentas_de_contas(self.contas)
+        self._servidor_vox_ferramentas = ferramentas
         return create_sdk_mcp_server("vox", tools=ferramentas)
 
     def _contexto_contas(self) -> str:
@@ -127,21 +135,46 @@ class Cerebro:
         return (f"Contas de agenda e e-mail conectadas: {lista}. Fuso do usuário: {self.contas.fuso_nome}. "
                 "Use as ferramentas agenda_* e email_* para consultar e agir.")
 
+    def _nome_do_projeto(self, nome: str) -> str:
+        """Usa o nome oficial do projeto do cérebro quando houver um correspondente."""
+        p = self.projetos.projeto(nome) if self.projetos and nome else None
+        return p.nome if p else nome.strip()
+
     def _contexto_cerebro(self) -> str:
+        from datetime import date
+
+        dias = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+        hoje = date.today()
+        quadro = (f"Hoje é {dias[hoje.weekday()]}, {hoje:%d/%m/%Y}. O usuário tem um quadro de tarefas "
+                  f"({len(self.quadro.listar())} abertas); use as ferramentas quadro_* para criar, mover, editar "
+                  "e consultar tarefas e prazos.")
         if not self.projetos:
-            return ""
+            return quadro
         contagem: dict[str, int] = {}
         for p in self.projetos.projetos:
             contagem[p.status] = contagem.get(p.status, 0) + 1
         resumo = ", ".join(f"{s}: {n}" for s, n in contagem.items())
         pasta = os.path.relpath(self.projetos.pasta, self.cfg.caminho(self.cfg.claude.workspace)).replace("\\", "/")
         return (f"O usuário tem um cérebro com {len(self.projetos.projetos)} projetos ({resumo}) em {pasta}. "
-                "Use as ferramentas cerebro_* para listar, abrir, buscar e atualizar projetos.")
+                "Use as ferramentas cerebro_* para listar, abrir, buscar e atualizar projetos. " + quadro)
+
+    @property
+    def politica(self) -> Politica:
+        if self._politica is None:
+            self._politica = Politica.do_config(self.cfg.permissoes, self.cfg.claude.sem_confirmacao)
+            for aviso in self._politica.avisos:
+                print(f"[vox] Atenção: {aviso}")
+        return self._politica
+
+    def ferramentas_disponiveis(self) -> list[str]:
+        """Nativas configuradas + as do servidor "vox" que estão ativas nesta sessão."""
+        nomes = list(self.cfg.claude.ferramentas)
+        for f in self._servidor_vox_ferramentas or []:
+            nomes.append(f"mcp__vox__{f.name}")
+        return nomes
 
     def _livres(self) -> list[str]:
-        ferramentas = self.cfg.claude.ferramentas
-        return ([f for f in self.cfg.claude.sem_confirmacao if f in ferramentas]
-                + FERRAMENTAS_MEMORIA + LEITURA_CONTAS + FERRAMENTAS_ENTREGA + FERRAMENTAS_CEREBRO)
+        return self.politica.livres(self.ferramentas_disponiveis())
 
     async def _hook_pre_ferramenta(self, entrada_hook: dict[str, Any], tool_use_id: str | None, _ctx: Any):
         """Roda antes de cada ferramenta: mostra a atividade e decide se precisa de confirmação."""
@@ -149,8 +182,14 @@ class Cerebro:
         entrada = entrada_hook.get("tool_input") or {}
         if self.ao_usar_ferramenta:
             self.ao_usar_ferramenta(ferramenta, entrada)
-        if ferramenta in self._livres():
+        decisao = self.politica.decidir(ferramenta)
+        if decisao == "sempre":
             return {}  # segue o fluxo normal, sem perguntar
+        if decisao == "nunca":
+            return {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse", "permissionDecision": "deny",
+                "permissionDecisionReason": "Ferramenta bloqueada nas permissões do Vox ([permissoes] no config). "
+                                            "Diga ao usuário que não pode fazer isso por aqui."}}
         if self.pedir_permissao is None:
             permitir, motivo = False, "Esta ação precisa de confirmação e só pode ser aprovada na interface gráfica."
         else:
@@ -166,6 +205,8 @@ class Cerebro:
     async def _can_use_tool(self, ferramenta: str, entrada: dict[str, Any], ctx: Any):
         if getattr(ctx, "tool_use_id", None) in self._aprovadas:
             return PermissionResultAllow()   # o usuário já confirmou no hook
+        if self.politica.decidir(ferramenta) == "nunca":
+            return PermissionResultDeny(message="Ferramenta bloqueada nas permissões do Vox.")
         if self.pedir_permissao is None:
             return PermissionResultDeny(
                 message="Esta ação precisa de confirmação e só pode ser aprovada na interface gráfica.")

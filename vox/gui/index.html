@@ -285,6 +285,13 @@
     box-shadow: 0 0 0 4px rgba(143, 163, 255, 0.08);
     -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
   }
+  .permissao .risco {
+    display: inline-block; margin-bottom: 8px; padding: 2px 9px; border-radius: 999px;
+    font-size: 0.75rem; font-weight: 600; background: rgba(111, 168, 255, 0.16); color: #A9C8FF;
+  }
+  .permissao .risco[data-risco="envio"], .permissao .risco[data-risco="execucao"] {
+    background: rgba(255, 138, 92, 0.16); color: #FFB59A;
+  }
   .permissao h2 { font-size: 1.0625rem; font-weight: 700; margin: 0 0 8px; }
   .permissao pre {
     margin: 0 0 14px; padding: 10px 12px; border-radius: 10px;
@@ -333,6 +340,38 @@
   .contador { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 0.6875rem; font-weight: 700;
               background: #6FA8FF; color: var(--noite); position: absolute; top: 2px; right: 0; display: grid; place-items: center; }
   #btn-entregas { position: relative; }
+  /* ---------- quadro ---------- */
+  .historico.quadro { width: min(1180px, 98vw); grid-template-rows: auto auto 1fr; }
+  .quadro-novo { display: flex; gap: 8px; padding: 0 22px 14px; flex-wrap: wrap; }
+  .quadro-novo input, .quadro-novo select {
+    font: inherit; font-size: 0.875rem; color: var(--texto); background: var(--vidro);
+    border: 1px solid var(--vidro-borda); border-radius: 10px; padding: 8px 10px; min-width: 0;
+  }
+  .quadro-novo input[name="titulo"] { flex: 1 1 260px; }
+  .quadro-novo select { flex: 0 1 220px; }
+  .quadro-novo input[type="date"] { flex: 0 0 150px; color-scheme: dark; }
+  .quadro-novo button { padding: 0 14px; border-radius: 10px; background: var(--texto); color: var(--noite); font-weight: 600; font-size: 0.875rem; }
+  .colunas { display: grid; grid-template-columns: repeat(4, minmax(200px, 1fr)); gap: 12px; padding: 0 22px 22px; overflow: auto; min-height: 0; }
+  .coluna { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  .coluna h3 { margin: 0 0 2px; font-size: 0.875rem; font-weight: 600; color: var(--texto-suave); display: flex; justify-content: space-between; }
+  .coluna h3 span { color: var(--texto-fraco); font-weight: 500; }
+  .cartao {
+    background: rgba(255, 255, 255, 0.045); border: 1px solid var(--vidro-borda); border-radius: 12px;
+    padding: 10px 12px; display: grid; gap: 6px;
+  }
+  .cartao[data-coluna="Feito"] { opacity: 0.55; }
+  .cartao b { font-weight: 600; font-size: 0.9rem; line-height: 1.35; overflow-wrap: anywhere; }
+  .cartao .meta { display: flex; gap: 6px; flex-wrap: wrap; font-size: 0.75rem; color: var(--texto-fraco); align-items: center; }
+  .cartao .prazo { padding: 1px 7px; border-radius: 999px; background: var(--vidro); color: var(--texto-suave); }
+  .cartao .prazo[data-situacao="vencida"] { background: rgba(255, 106, 106, 0.18); color: #FFB0B0; }
+  .cartao .prazo[data-situacao="hoje"], .cartao .prazo[data-situacao="proxima"] { background: rgba(255, 196, 92, 0.16); color: #FFD89A; }
+  .cartao .nota { font-size: 0.8125rem; color: var(--texto-suave); overflow-wrap: anywhere; }
+  .cartao .acoes-cartao { display: flex; gap: 4px; justify-content: flex-end; }
+  .cartao .acoes-cartao button { width: 28px; height: 26px; border-radius: 8px; color: var(--texto-fraco); font-size: 0.875rem; }
+  .cartao .acoes-cartao button:hover { background: var(--vidro); color: var(--texto); }
+  .cartao .acoes-cartao button.confirmar { width: auto; padding: 0 8px; color: #FFB0B0; }
+  .coluna .vazia { font-size: 0.8125rem; color: var(--texto-fraco); padding: 6px 2px; }
+  @media (max-width: 760px) { .colunas { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -346,6 +385,9 @@
       <button class="chip-uso" id="btn-uso" aria-label="Uso do plano" title="Uso do plano" aria-pressed="false">
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="rgba(255,255,255,.15)" stroke-width="2.5"/><circle id="anel-uso" cx="8" cy="8" r="6.5" fill="none" stroke="#6FA8FF" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="0 41" transform="rotate(-90 8 8)"/></svg>
         <span id="chip-uso-texto">Uso</span>
+      </button>
+      <button class="icone" id="btn-quadro" aria-label="Quadro de tarefas" title="Quadro de tarefas" aria-pressed="false">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>
       </button>
       <button class="icone" id="btn-entregas" aria-label="Entregas" title="Entregas" aria-pressed="false">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
@@ -377,6 +419,7 @@
 
   <footer class="entrada">
     <section class="permissao" id="permissao" role="alertdialog" aria-labelledby="permissao-titulo" hidden>
+      <span class="risco" id="permissao-risco"></span>
       <h2 id="permissao-titulo"></h2>
       <pre id="permissao-detalhe"></pre>
       <div class="botoes">
@@ -425,6 +468,22 @@
       </button>
     </header>
     <div class="uso-corpo" id="uso-corpo"></div>
+  </aside>
+
+  <aside class="historico quadro" id="painel-quadro" aria-label="Quadro de tarefas">
+    <header>
+      <h2>Quadro</h2>
+      <button class="icone" id="fechar-quadro" aria-label="Fechar quadro">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <form class="quadro-novo" id="quadro-novo">
+      <input name="titulo" placeholder="Nova tarefa" aria-label="Título da tarefa" required>
+      <select name="projeto" id="quadro-projeto" aria-label="Projeto"><option value="">Sem projeto</option></select>
+      <input name="prazo" type="date" aria-label="Prazo">
+      <button type="submit">Adicionar</button>
+    </form>
+    <div class="colunas" id="colunas"></div>
   </aside>
 
   <aside class="historico entregas" id="painel-entregas" aria-label="Entregas">
@@ -497,6 +556,8 @@
         pendentes.length = 0;
         (ev.pendentes || []).forEach(e => tratar(e, true));
         entregas = []; (ev.entregas || []).slice().reverse().forEach(item => receberEntrega(item, true));
+        if (ev.quadro) { quadro = ev.quadro; desenharQuadro(); }
+        preencherProjetos(ev.projetos);
         gerando = false;
         if (respostaAtual) mostrarResposta();
         definirEstado("ocioso");
@@ -543,6 +604,7 @@
       case "sessao": aplicarSessao(ev); break;
       case "uso": desenharUso(ev); break;
       case "entrega": receberEntrega(ev.item, reproduzindo); break;
+      case "quadro": quadro = ev; desenharQuadro(); break;
       case "permissao": pendentes.push(ev); mostrarPermissao(); break;
       case "permissao_resolvida": {
         const i = pendentes.findIndex(p => p.id === ev.id);
@@ -591,7 +653,7 @@
   el("btn-fechar").addEventListener("click", () => api() && api().fechar());
 
   // ---------- gavetas (histórico e uso) ----------
-  const PAINEIS = { historico: "btn-historico", "painel-uso": "btn-uso", "painel-entregas": "btn-entregas" };
+  const PAINEIS = { historico: "btn-historico", "painel-uso": "btn-uso", "painel-entregas": "btn-entregas", "painel-quadro": "btn-quadro" };
   function alternarPainel(id, abrir) {
     const p = el(id), aberto = abrir ?? !p.classList.contains("aberto");
     Object.keys(PAINEIS).forEach(outro => {
@@ -607,6 +669,63 @@
   el("fechar-historico").addEventListener("click", () => alternarPainel("historico", false));
   el("btn-uso").addEventListener("click", () => alternarPainel("painel-uso"));
   el("fechar-uso").addEventListener("click", () => alternarPainel("painel-uso", false));
+  el("btn-quadro").addEventListener("click", () => alternarPainel("painel-quadro"));
+  el("fechar-quadro").addEventListener("click", () => alternarPainel("painel-quadro", false));
+
+  // ---------- quadro ----------
+  let quadro = { colunas: ["A fazer", "Fazendo", "Aguardando", "Feito"], tarefas: [] }, aRemover = null;
+  const escQ = t => String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  function textoPrazo(t) {
+    if (!t.prazo) return "";
+    const [a, m, d] = t.prazo.split("-");
+    const rot = { vencida: "venceu ", hoje: "hoje · ", proxima: "" }[t.situacao] || "";
+    return `${rot}${d}/${m}`;
+  }
+  function desenharQuadro() {
+    const area = el("colunas");
+    area.innerHTML = "";
+    quadro.colunas.forEach((col, i) => {
+      const lista = quadro.tarefas.filter(t => t.coluna === col);
+      const c = document.createElement("section");
+      c.className = "coluna";
+      c.innerHTML = `<h3>${escQ(col)} <span>${lista.length}</span></h3>`;
+      if (!lista.length) c.insertAdjacentHTML("beforeend", `<p class="vazia">${i === 0 ? "Peça ao Vox: “anota uma tarefa…”" : "—"}</p>`);
+      lista.forEach(t => {
+        const k = document.createElement("article");
+        k.className = "cartao"; k.dataset.coluna = col;
+        k.innerHTML = `<b>${escQ(t.titulo)}</b>
+          <div class="meta"><span>${escQ(t.id)}</span>${t.projeto ? `<span>${escQ(t.projeto)}</span>` : ""}${t.prazo ? `<span class="prazo" data-situacao="${t.situacao}">${escQ(textoPrazo(t))}</span>` : ""}</div>
+          ${t.nota ? `<div class="nota">${escQ(t.nota)}</div>` : ""}
+          <div class="acoes-cartao">
+            ${i > 0 ? `<button type="button" data-acao="esq" aria-label="Mover para ${escQ(quadro.colunas[i - 1])}" title="Mover para ${escQ(quadro.colunas[i - 1])}">←</button>` : ""}
+            ${i < quadro.colunas.length - 1 ? `<button type="button" data-acao="dir" aria-label="Mover para ${escQ(quadro.colunas[i + 1])}" title="Mover para ${escQ(quadro.colunas[i + 1])}">→</button>` : ""}
+            <button type="button" data-acao="remover" class="${aRemover === t.id ? "confirmar" : ""}" aria-label="Apagar tarefa" title="Apagar tarefa">${aRemover === t.id ? "Apagar?" : "×"}</button>
+          </div>`;
+        k.querySelector('[data-acao="esq"]')?.addEventListener("click", () => enviar({ tipo: "quadro_mover", id: t.id, coluna: quadro.colunas[i - 1] }));
+        k.querySelector('[data-acao="dir"]')?.addEventListener("click", () => enviar({ tipo: "quadro_mover", id: t.id, coluna: quadro.colunas[i + 1] }));
+        k.querySelector('[data-acao="remover"]').addEventListener("click", () => {
+          if (aRemover === t.id) { aRemover = null; enviar({ tipo: "quadro_remover", id: t.id }); }
+          else { aRemover = t.id; desenharQuadro(); setTimeout(() => { if (aRemover === t.id) { aRemover = null; desenharQuadro(); } }, 4000); }
+        });
+        c.appendChild(k);
+      });
+      area.appendChild(c);
+    });
+  }
+  function preencherProjetos(nomes) {
+    const sel = el("quadro-projeto");
+    sel.innerHTML = '<option value="">Sem projeto</option>' + (nomes || []).map(n => `<option>${escQ(n)}</option>`).join("");
+  }
+  el("quadro-novo").addEventListener("submit", e => {
+    e.preventDefault();
+    const f = e.target;
+    const titulo = f.titulo.value.trim();
+    if (!titulo) return;
+    enviar({ tipo: "quadro_adicionar", titulo, projeto: f.projeto.value, prazo: f.prazo.value });
+    f.titulo.value = ""; f.prazo.value = "";
+    f.titulo.focus();
+  });
+
   el("btn-entregas").addEventListener("click", () => alternarPainel("painel-entregas"));
   el("fechar-entregas").addEventListener("click", () => alternarPainel("painel-entregas", false));
 
@@ -733,6 +852,12 @@
     el("permissao-titulo").textContent = `O Vox quer: ${p.titulo.charAt(0).toLowerCase()}${p.titulo.slice(1)}`;
     el("permissao-detalhe").textContent = p.detalhe || "(sem detalhes)";
     el("permissao-detalhe").hidden = !p.detalhe;
+    const risco = el("permissao-risco");
+    risco.textContent = p.risco_rotulo || "";
+    risco.hidden = !p.risco_rotulo;
+    risco.dataset.risco = p.risco || "";
+    // envio (e-mail) pede confirmação toda vez: sem "sempre nesta conversa"
+    el("perm-sempre").hidden = p.sempre_na_conversa === false;
     el("perm-permitir").focus();
   }
   function responderPermissao(permitir, sempre) {
@@ -1021,7 +1146,7 @@
       conica.addColorStop(0.85, cor(mistura(atual.a, atual.b, 0.5), 1));
       conica.addColorStop(1, cor(atual.a, 1));
     }
-    const FIOS = reduzir ? 3 : 7;
+    const FIOS = reduzir || R < 60 ? 3 : 7;   // orbe pequeno (cartão aberto): menos fios, sem virar um borrão
     for (const f of FITAS) {
       ctx.strokeStyle = conica || cor(mistura(atual.a, atual.b, f.mistura), 1);
       // brilho largo da faixa

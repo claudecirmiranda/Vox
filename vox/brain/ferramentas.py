@@ -11,6 +11,83 @@ from pathlib import Path
 from typing import Any
 
 from . import STATUS, Cerebro, ordenar_chats
+from .quadro import COLUNAS, Quadro, descrever
+from ..registro import Ferramenta, registrar
+
+def criar_ferramentas_quadro(quadro: Quadro) -> list[Any]:
+    from datetime import date
+
+    from claude_agent_sdk import tool
+
+    def ok(t: str) -> dict[str, Any]:
+        return _texto(t)
+
+    @tool("quadro_listar",
+          "Lista as tarefas do quadro (kanban) do usuário: projeto, coluna, prazo e nota. Sem filtros, mostra "
+          "as abertas. Use 'ate' (AAAA-MM-DD) para o que vence até uma data.",
+          {"type": "object", "properties": {
+              "projeto": {"type": "string"}, "coluna": {"type": "string", "enum": COLUNAS},
+              "ate": {"type": "string", "description": "AAAA-MM-DD"},
+              "incluir_feitas": {"type": "boolean"}}, "required": []})
+    async def quadro_listar(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            tarefas = quadro.listar(args.get("projeto", ""), args.get("coluna", ""), args.get("ate", ""),
+                                    bool(args.get("incluir_feitas")))
+        except ValueError as e:
+            return _erro(e)
+        if not tarefas:
+            return ok("Nenhuma tarefa com esses filtros.")
+        hoje = date.today()
+        return ok(f"Hoje é {hoje:%d/%m/%Y}. {len(tarefas)} tarefa(s):\n" + "\n".join(f"- {descrever(t, hoje)}" for t in tarefas))
+
+    @tool("quadro_adicionar",
+          "Cria uma tarefa no quadro. Converta datas faladas (\"sexta\", \"dia 10\") para AAAA-MM-DD. "
+          "Registre só planejamento; não copie conteúdo confidencial de clientes.",
+          {"type": "object", "properties": {
+              "titulo": {"type": "string"}, "projeto": {"type": "string", "description": "Nome do projeto do cérebro."},
+              "prazo": {"type": "string", "description": "AAAA-MM-DD"},
+              "coluna": {"type": "string", "enum": COLUNAS}, "nota": {"type": "string"}},
+           "required": ["titulo"]})
+    async def quadro_adicionar(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            t = quadro.adicionar(args["titulo"], args.get("projeto", ""), args.get("prazo", ""),
+                                 args.get("coluna") or "A fazer", args.get("nota", ""))
+        except ValueError as e:
+            return _erro(e)
+        return ok(f"Criada: {descrever(t)}")
+
+    @tool("quadro_mover", "Move uma tarefa para outra coluna (A fazer, Fazendo, Aguardando, Feito).",
+          {"type": "object", "properties": {
+              "tarefa": {"type": "string", "description": "Id (T12) ou trecho do título."},
+              "coluna": {"type": "string", "enum": COLUNAS}}, "required": ["tarefa", "coluna"]})
+    async def quadro_mover(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return ok(f"Movida: {descrever(quadro.mover(args['tarefa'], args['coluna']))}")
+        except ValueError as e:
+            return _erro(e)
+
+    @tool("quadro_editar", "Muda título, projeto, prazo (AAAA-MM-DD, ou vazio para tirar) ou nota de uma tarefa.",
+          {"type": "object", "properties": {
+              "tarefa": {"type": "string"}, "titulo": {"type": "string"}, "projeto": {"type": "string"},
+              "prazo": {"type": "string"}, "nota": {"type": "string"}}, "required": ["tarefa"]})
+    async def quadro_editar(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            t = quadro.editar(args["tarefa"], args.get("titulo"), args.get("projeto"), args.get("prazo"),
+                              args.get("nota"))
+        except ValueError as e:
+            return _erro(e)
+        return ok(f"Atualizada: {descrever(t)}")
+
+    @tool("quadro_remover", "Apaga uma tarefa do quadro (para concluir, prefira mover para Feito).",
+          {"type": "object", "properties": {"tarefa": {"type": "string"}}, "required": ["tarefa"]})
+    async def quadro_remover(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return ok(f"Removida: {descrever(quadro.remover(args['tarefa']))}")
+        except ValueError as e:
+            return _erro(e)
+
+    return [quadro_listar, quadro_adicionar, quadro_mover, quadro_editar, quadro_remover]
+
 
 FERRAMENTAS_CEREBRO = ["mcp__vox__cerebro_listar", "mcp__vox__cerebro_projeto",
                        "mcp__vox__cerebro_buscar", "mcp__vox__cerebro_atualizar"]
@@ -50,9 +127,14 @@ def abrir_projeto(cerebro: Cerebro, nome: str) -> str:
     partes = [f"Pasta do projeto (relativa ao workspace): {rel(pasta)}", "", readme[:6000]]
     if chats:
         partes += ["", f"Chat mais recente: {rel(chats[0])} — leia com Read para retomar o contexto."]
-    if arquivos:
-        partes += ["", f"{len(arquivos)} arquivo(s) em arquivos/, por exemplo: "
-                   + ", ".join(rel(f) for f in arquivos[-8:])]
+    principais = [f for f in arquivos if {"artefatos", "projeto-claude"} & set(f.parts)]
+    if principais:
+        partes += ["", "Artefatos e documentos do projeto (versões finais vindas do claude.ai):"]
+        partes += [f"- {rel(f)}" for f in principais[:30]]
+    outros = [f for f in arquivos if f not in principais]
+    if outros:
+        partes += ["", f"Mais {len(outros)} arquivo(s) em arquivos/ (anexos, gerados, código), por exemplo: "
+                   + ", ".join(rel(f) for f in outros[-6:])]
     partes += ["", "Novas entregas deste projeto vão para a pasta arquivos/ dele."]
     return "\n".join(partes)
 
@@ -108,3 +190,25 @@ def criar_ferramentas(cerebro: Cerebro) -> list[Any]:
         return _texto(f"Atualizado: {p.nome} — {p.status}. Próximo passo: {p.proximo_passo or '—'}.")
 
     return [cerebro_listar, cerebro_projeto, cerebro_buscar, cerebro_atualizar]
+
+
+registrar(
+    Ferramenta("mcp__vox__cerebro_listar", "leitura",
+               lambda e: ("Consultando o cérebro", str(e.get("status") or e.get("area") or ""))),
+    Ferramenta("mcp__vox__cerebro_projeto", "leitura", lambda e: ("Abrindo projeto", str(e.get("nome", "")))),
+    Ferramenta("mcp__vox__cerebro_buscar", "leitura", lambda e: ("Buscando no cérebro", str(e.get("texto", "")))),
+    Ferramenta("mcp__vox__cerebro_atualizar", "escrita", lambda e: ("Atualizando projeto", str(e.get("nome", ""))),
+               padrao="sempre"),
+)
+registrar(
+    Ferramenta("mcp__vox__quadro_listar", "leitura", lambda e: ("Consultando o quadro", str(
+        e.get("projeto") or e.get("coluna") or (f"até {e['ate']}" if e.get("ate") else "")))),
+    Ferramenta("mcp__vox__quadro_adicionar", "escrita", lambda e: ("Nova tarefa", str(e.get("titulo", ""))),
+               padrao="sempre"),
+    Ferramenta("mcp__vox__quadro_mover", "escrita",
+               lambda e: ("Movendo tarefa", f"{e.get('tarefa', '')} → {e.get('coluna', '')}"), padrao="sempre"),
+    Ferramenta("mcp__vox__quadro_editar", "escrita", lambda e: ("Editando tarefa", str(e.get("tarefa", ""))),
+               padrao="sempre"),
+    Ferramenta("mcp__vox__quadro_remover", "escrita", lambda e: ("Apagando tarefa", str(e.get("tarefa", ""))),
+               cartao=lambda e: ("Apagar uma tarefa do quadro", str(e.get("tarefa", "")))),
+)

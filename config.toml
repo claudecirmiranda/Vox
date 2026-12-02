@@ -9,9 +9,6 @@ modelo = "sonnet"
 # Ferramentas que o agente pode usar.
 # "Skill" carrega as skills de workspace/.claude/skills (ex.: Strata).
 ferramentas = ["WebSearch", "WebFetch", "Read", "Glob", "Grep", "Write", "Edit", "Bash", "Skill"]
-# Destas, as que rodam sem perguntar. As demais abrem um cartão de confirmação
-# na interface gráfica (no modo terminal, elas são sempre negadas).
-sem_confirmacao = ["WebSearch", "WebFetch", "Read", "Glob", "Grep", "Skill"]
 # Pasta de trabalho do agente: o CLAUDE.md dela define a persona, e é onde ele
 # cria arquivos e roda comandos.
 workspace = "workspace"
@@ -62,9 +59,9 @@ fuso = "America/Sao_Paulo"
 # JSON do cliente OAuth (App para computador) baixado do Google Cloud
 google_credenciais = "dados/google-oauth.json"
 # ID do aplicativo (client id) registrado no Microsoft Entra
-microsoft_client_id = ""
+microsoft_client_id = "f5580d8f-066d-42fd-ae46-edc5f7624e26"
 # Conta corporativa (Microsoft 365), somente leitura: ID do app "Vox Trabalho"
-trabalho_client_id = ""
+trabalho_client_id = "aa15a2e1-ba89-4940-9534-227142eb8033"
 # "organizations" aceita qualquer empresa; pode ser o ID do diretório da empresa
 trabalho_locatario = "organizations"
 
@@ -72,3 +69,16 @@ trabalho_locatario = "organizations"
 # Projetos e conversas do Claude (python -m vox --importar-claude export.zip).
 # Contém dados de clientes: fica fora do Git. Prefira um disco criptografado.
 pasta = "workspace/cerebro"
+
+[permissoes]
+# Quem decide se uma ferramenta pergunta antes é o registro (vox/registro.py), pelo risco:
+#   leitura -> sempre        escrita, envio, execucao -> perguntar
+# Para mudar, use o nome da ferramenta e um destes valores: "sempre", "perguntar", "nunca".
+# Veja a lista completa com:  python -m vox --permissoes
+# Exemplos:
+# Bash = "nunca"               # nunca executar comandos
+# WebFetch = "perguntar"       # confirmar antes de abrir páginas
+# email_marcar_lido = "perguntar"
+#
+# Seus ajustes pessoais ficam melhor em config.local.toml (fora do Git): ele é lido
+# por cima deste arquivo, seção por seção.

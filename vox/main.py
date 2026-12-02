@@ -115,6 +115,24 @@ def gerenciar_contas(cfg, args) -> None:
         print(f"  {st['rotulo']}: {estado}")
 
 
+def mostrar_permissoes(cfg) -> None:
+    from . import memoria, entregas  # noqa: F401  (registram suas ferramentas)
+    from .brain import ferramentas as _cerebro  # noqa: F401
+    from .contas import ferramentas as _contas  # noqa: F401
+    from .registro import REGISTRO, ROTULO_RISCO, Politica
+
+    politica = Politica.do_config(cfg.permissoes, cfg.claude.sem_confirmacao)
+    nativas = [n for n in REGISTRO if not n.startswith("mcp__")]
+    nomes = [n for n in nativas if n in cfg.claude.ferramentas] + [n for n in REGISTRO if n.startswith("mcp__")]
+    print(f"{'ferramenta':<24} {'risco':<10} política")
+    for nome, risco, decisao in politica.tabela(nomes):
+        marca = "  (config)" if nome in politica.sobrescritas else ""
+        print(f"{nome.split('__')[-1]:<24} {ROTULO_RISCO[risco]:<10} {decisao}{marca}")
+    for aviso in politica.avisos:
+        print(f"[vox] Atenção: {aviso}")
+    print("\nMude em [permissoes] no config.local.toml. Ferramentas de fora do registro sempre perguntam.")
+
+
 def importar_claude(cfg, exportacao: str) -> None:
     from .brain import Cerebro as CerebroDeProjetos
     from .brain.importador import importar
@@ -147,11 +165,15 @@ def run() -> None:
     p.add_argument("--conectar", choices=["google", "microsoft", "trabalho"], help="autorizar uma conta de agenda e e-mail")
     p.add_argument("--desconectar", choices=["google", "microsoft", "trabalho"], help="remover a autorização de uma conta")
     p.add_argument("--contas", action="store_true", help="mostrar as contas conectadas")
+    p.add_argument("--permissoes", action="store_true", help="mostrar a política de cada ferramenta")
     p.add_argument("--importar-claude", metavar="EXPORT", help="importar a exportação do Claude (conversations-000.zip, a pasta dos zips ou o zip antigo)")
     p.add_argument("--navegador", action="store_true", help="com --gui: usar o navegador em vez da janela")
     args = p.parse_args()
     if args.importar_claude:
         importar_claude(cfgmod.carregar(args.config), args.importar_claude)
+        return
+    if args.permissoes:
+        mostrar_permissoes(cfgmod.carregar(args.config))
         return
     if args.conectar or args.desconectar or args.contas:
         gerenciar_contas(cfgmod.carregar(args.config), args)

@@ -1,8 +1,10 @@
 # Vox — assistente virtual por voz sobre o Claude Code
 
+[![CI](https://github.com/claudecirmiranda/Vox/actions/workflows/ci.yml/badge.svg)](https://github.com/claudecirmiranda/Vox/actions/workflows/ci.yml)
+
 Um assistente pessoal por voz, inspirado no [OpenJarvis](https://openjarvis.stanford.edu), em que o raciocínio fica com o **Claude Code**, autenticado no plano Claude que você já assina, e a escuta e a fala rodam **localmente**.
 
-> Status: **v0.7: voz, interface com orbe, memória, agenda e e-mail (Google e Microsoft), cérebro de projetos importado do Claude, entregas com pré-visualização e skills.** Wake word e barge-in por voz entram nas próximas fases (veja o roadmap).
+> Status: **v0.8: voz, interface com orbe, memória, agenda e e-mail (Google e Microsoft), cérebro de projetos importado do Claude, entregas com pré-visualização, skills e permissões configuráveis.** Wake word e barge-in por voz entram nas próximas fases (veja o roadmap).
 
 ## Como funciona
 
@@ -24,6 +26,20 @@ Um assistente pessoal por voz, inspirado no [OpenJarvis](https://openjarvis.stan
 - **Continuidade e memória:** ao abrir, o Vox retoma a última conversa. Fatos que você pede para ele lembrar ficam em `dados/memoria.md`, um arquivo de texto que você pode editar. **Nova conversa**, no histórico, começa do zero sem apagar a memória.
 - **Agenda e e-mail:** Gmail e Google Agenda, Outlook e Calendário da Microsoft e a conta corporativa do Microsoft 365 (somente leitura), juntos numa visão só. Ler é livre; criar evento, criar rascunho e enviar e-mail passam pelo cartão, com o texto completo. O botão **Resumo do dia** traz a agenda de hoje e os e-mails importantes. Configuração em [CONTAS.md](CONTAS.md).
 - **Monitor de uso:** o chip no topo mostra o percentual usado da janela de 5 horas do plano. O painel traz também a semana, os horários de reinício e o consumo do Vox (respostas, tokens e custo equivalente em API), registrado localmente em `dados/uso.jsonl`.
+
+## Permissões
+
+Cada ferramenta tem um risco (leitura, escrita, envio ou execução) declarado no registro central (`vox/registro.py`). O risco define a política padrão: leitura roda direto; escrita, envio e execução pedem confirmação num cartão que mostra o risco. Envio de e-mail pede confirmação toda vez, sem a opção "sempre nesta conversa".
+
+Veja a política de cada ferramenta com `python -m vox --permissoes`. Para mudar, crie um `config.local.toml` (fica fora do Git e é lido por cima do `config.toml`):
+
+```toml
+[permissoes]
+Bash = "nunca"          # nunca executar comandos
+WebFetch = "perguntar"  # confirmar antes de abrir páginas
+```
+
+Valores aceitos: `sempre`, `perguntar` e `nunca`. Ferramentas que não estão no registro, como as de servidores MCP de terceiros, sempre perguntam.
 
 ## Privacidade: o que fica local e o que vai para a nuvem
 
@@ -114,11 +130,21 @@ Para ligar conversas a projetos já na importação, copie `vox/brain/mapa_inici
 
 Isso cria `workspace/cerebro/`, organizado por área e projeto. Cada projeto tem um `README.md` com status, próximo passo e notas; uma pasta `chats/` com as conversas em Markdown (data e hora no seu fuso); e uma pasta `arquivos/` com anexos, arquivos gerados e trechos de código. Os chats sem projeto vão para `sem-projeto/`. Reimportar é seguro: as conversas são reescritas, e status, próximo passo e notas ficam como estão.
 
-A exportação traz o texto das conversas, os anexos com texto extraído e o código dentro das mensagens. Artefatos publicados, Projetos e memória do claude.ai não vêm nela.
+A exportação traz o texto das conversas, os anexos com texto extraído e o código dentro das mensagens. No formato novo (vários zips), deixe o `frames-000.zip` e o `projects-000.zip` na mesma pasta do `conversations-000.zip`: o importador traz também a versão final de cada artefato (páginas HTML e documentos) para `arquivos/artefatos/` do projeto, e as instruções e documentos dos Projetos do claude.ai para `arquivos/projeto-claude/`. Artefato que não dá para ligar a uma conversa vai para `sem-projeto/arquivos/artefatos/`.
 
 Depois, peça ao Vox, por exemplo: "o que está parado?", "retome o projeto Atlas" ou "onde falamos de Terraform?". O botão **Resumo do dia** também lembra os projetos parados há mais tempo.
 
 > `workspace/cerebro/trabalho/` tem dados de clientes. A pasta fica fora do Git; não publique esse conteúdo e, de preferência, mantenha-a em um disco criptografado (BitLocker).
+
+## Quadro de tarefas
+
+Um kanban dentro do Vox, com as colunas A fazer, Fazendo, Aguardando e Feito, para planejar o trabalho sem depender de sistemas da empresa. Cada tarefa tem título, projeto do cérebro, prazo e uma nota.
+
+- Por voz ou texto: "anota para o projeto Atlas: revisar o escopo até sexta", "o que vence esta semana?", "terminei a revisão do escopo".
+- No painel **Quadro** (ícone de colunas no topo): adicione, mova entre colunas e apague tarefas.
+- O **Resumo do dia** cita as tarefas vencidas e as que vencem na semana.
+
+Fica em `workspace/cerebro/quadro.json`, com uma cópia legível em `QUADRO.md`. Como tudo o que o Vox lê passa pelo Claude, registre só planejamento, nunca conteúdo confidencial de clientes.
 
 ## Entregas e skills
 
@@ -161,12 +187,24 @@ workspace/CLAUDE.md   # persona do assistente
 - [x] **Fase 3 (parcial):** interface gráfica (pywebview) em tela cheia, com orbe que reage à voz
 - [x] **Fase 4:** agenda e e-mail (Google e Microsoft) e rotina de resumo do dia
 - [x] **Fase 5 (antecipada na v0.4):** memória de longo prazo, continuidade e monitor de uso do plano
-- [ ] **Próximos:** abstração de provedores (Claude e modelos locais), registro central de ferramentas e permissões, wake word e barge-in
+- [ ] **Próximos:** wake word e barge-in, abstração de provedores (Claude e modelos locais)
+- [x] **v0.8.3:** CI no GitHub (testes em Windows e Linux, licenças, segredos)
+- [x] **v0.8.2:** importação de artefatos e Projetos do claude.ai
+- [x] **v0.8.1:** quadro de tarefas (kanban) no cérebro
+- [x] **v0.8:** registro central de ferramentas, permissões configuráveis e `config.local.toml`
 - [x] **v0.7:** cérebro de projetos (importação do Claude), entregas com pré-visualização e skills (Strata)
 
 ## Uso do plano e limites
 
 O Vox foi feito para **uso pessoal**, dentro do uso individual previsto nos planos Claude. O consumo sai dos limites da sua assinatura (janela de 5 h e cota semanal). Se o projeto virar um produto para outras pessoas, cada usuário precisa da própria autenticação via API key. Não é permitido encaminhar requisições de terceiros pelo seu plano.
+
+## Desenvolvimento
+
+A cada push e pull request, o GitHub Actions roda:
+
+- **Testes** em Windows e Linux, com Python 3.10 e 3.12 (`python -m pytest -q`).
+- **Licenças**: `python scripts/licencas.py --verificar` gera [docs/licencas-dependencias.md](docs/licencas-dependencias.md) e falha se aparecer uma licença fora da lista permitida.
+- **Segredos**: o gitleaks procura chaves, tokens e senhas no histórico do repositório.
 
 ## Licença
 

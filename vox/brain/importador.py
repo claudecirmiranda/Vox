@@ -47,11 +47,20 @@ class Relatorio:
     anexos: int = 0
     gerados: int = 0
     codigos: int = 0
+    artefatos: int = 0
+    artefatos_ligados: int = 0
+    projetos_claude: int = 0
 
     def resumo(self) -> str:
-        return (f"{self.conversas} conversas importadas ({self.mapeadas} ligadas a projetos, "
-                f"{len(self.sem_projeto)} em sem-projeto/); {self.anexos} anexos, "
-                f"{self.gerados} arquivos gerados e {self.codigos} trechos de código extraídos.")
+        texto = (f"{self.conversas} conversas importadas ({self.mapeadas} ligadas a projetos, "
+                 f"{len(self.sem_projeto)} em sem-projeto/); {self.anexos} anexos, "
+                 f"{self.gerados} arquivos gerados e {self.codigos} trechos de código extraídos.")
+        if self.artefatos:
+            texto += (f" {self.artefatos} artefatos ({self.artefatos_ligados} ligados a projetos, "
+                      "o resto em sem-projeto/arquivos/artefatos/).")
+        if self.projetos_claude:
+            texto += f" {self.projetos_claude} Projetos do claude.ai com instruções e documentos."
+        return texto
 
 
 def ler_exportacao(caminho: Path) -> list[dict[str, Any]]:
@@ -124,7 +133,9 @@ def importar(cerebro: Cerebro, exportacao: Path, fuso: str = "America/Sao_Paulo"
     tz = ZoneInfo(fuso)
     rel = Relatorio()
     por_projeto: dict[str, list[str]] = {}
-    for conv in ler_exportacao(exportacao):
+    conversas = ler_exportacao(exportacao)
+    pasta_da_conversa: dict[str, Path] = {}
+    for conv in conversas:
         mensagens = conv.get("chat_messages") or []
         if not mensagens:
             continue   # conversas vazias não entram
@@ -137,6 +148,8 @@ def importar(cerebro: Cerebro, exportacao: Path, fuso: str = "America/Sao_Paulo"
         else:
             pasta = cerebro.pasta / SEM_PROJETO
             rel.sem_projeto.append(titulo)
+        if uuid:
+            pasta_da_conversa[uuid] = pasta
         quando = _data(conv.get("created_at"), tz) or _data(conv.get("updated_at"), tz)
         # última atividade = mensagem mais recente (uma conversa aberta em 11/11 pode ter sido usada hoje)
         datas_msgs = [d for d in (_data(m.get("created_at") or m.get("updated_at"), tz) for m in mensagens) if d]
@@ -193,6 +206,15 @@ def importar(cerebro: Cerebro, exportacao: Path, fuso: str = "America/Sao_Paulo"
         if datas:
             p.ultima_atividade = max(datas)   # recalculada a cada importação
             p.chats = len(list((cerebro.pasta / p.pasta_relativa / "chats").glob("*.md")))
+    # formato novo: artefatos (frames-*.zip) e Projetos do claude.ai (projects-*.zip) no mesmo download
+    from .artefatos import importar_artefatos, importar_projetos_claude, zips_irmaos
+
+    exportacao = Path(exportacao)
+    if exportacao.suffix.lower() == ".zip" or exportacao.is_dir():
+        r = importar_artefatos(cerebro, zips_irmaos(exportacao, "frames"), conversas, pasta_da_conversa)
+        rel.artefatos, rel.artefatos_ligados = r["artefatos"], r["ligados"]
+        rel.projetos_claude = importar_projetos_claude(cerebro, zips_irmaos(exportacao, "projects"),
+                                                       conversas, pasta_da_conversa)
     _indice_sem_projeto(cerebro, rel)
     cerebro.salvar()
     return rel

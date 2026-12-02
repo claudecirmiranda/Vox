@@ -26,6 +26,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+from . import registro
 from .cerebro import Cerebro
 from .config import Config
 from .fala import FatiadorDeFrases
@@ -55,6 +56,7 @@ class Assistente:
         self.cerebro.ao_atualizar_uso = self.emitir_uso
         self.cerebro.ao_usar_ferramenta = self._ao_usar_ferramenta
         self.cerebro.entregas.ao_entregar = lambda item: self._emitir({"tipo": "entrega", "item": item})
+        self.cerebro.quadro.ao_mudar = self.emitir_quadro
         self._permissoes: dict[str, asyncio.Future] = {}
         self._sempre_permitidas: set[str] = set()
         self.voz = None
@@ -101,7 +103,8 @@ class Assistente:
         if nome not in ROTINAS:
             self._emitir({"tipo": "aviso", "texto": f"Rotina desconhecida: {nome}"})
             return
-        tem_contas, tem_cerebro = bool(self.cerebro.contas.conectadas()), self.cerebro.projetos is not None
+        tem_contas = bool(self.cerebro.contas.conectadas())
+        tem_cerebro = self.cerebro.projetos is not None or bool(self.cerebro.quadro.listar())
         if nome == "bom_dia" and not (tem_contas or tem_cerebro):
             self._emitir({"tipo": "aviso", "texto": "Conecte uma conta Google ou Microsoft para o resumo do dia. "
                                                      "Veja CONTAS.md."})
@@ -113,6 +116,9 @@ class Assistente:
             if tem_cerebro:
                 pedido += (" Por fim, use cerebro_listar e lembre de no máximo dois projetos em andamento "
                            "ou aguardando que estão há mais tempo sem atividade, com o próximo passo de cada um.")
+        if nome == "bom_dia" and self.cerebro.quadro.listar():
+            pedido += (" Use quadro_listar com 'ate' daqui a sete dias e diga as tarefas vencidas e as que "
+                       "vencem esta semana, começando pelas mais urgentes.")
         await self.perguntar(pedido, exibir=rotulo)
 
     async def ouvir(self) -> None:
@@ -163,6 +169,9 @@ class Assistente:
         if fut and not fut.done():
             fut.set_result((permitir, "" if permitir else "O usuário negou esta ação.", sempre))
 
+    def emitir_quadro(self) -> None:
+        self._emitir({"tipo": "quadro", **self.cerebro.quadro.para_painel()})
+
     def emitir_uso(self) -> None:
         self._emitir({"tipo": "uso", **self.cerebro.uso.resumo()})
 
@@ -175,8 +184,11 @@ class Assistente:
         titulo, detalhe = descrever_acao(ferramenta, entrada)
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._permissoes[id_] = fut
+        info = registro.obter(ferramenta)
         self._emitir({"tipo": "permissao", "id": id_, "titulo": titulo, "detalhe": detalhe,
-                      "ferramenta": ferramenta})
+                      "ferramenta": ferramenta, "risco": info.risco,
+                      "risco_rotulo": registro.ROTULO_RISCO[info.risco],
+                      "sempre_na_conversa": info.sempre_na_conversa})
         self._estado("aguardando")
         if self.voz:
             self.voz.falar("Preciso da sua confirmação.")
@@ -189,7 +201,7 @@ class Assistente:
             self._permissoes.pop(id_, None)
             self._espera_permissao += time.perf_counter() - inicio_espera
         permitir, motivo = resultado[0], resultado[1]
-        if permitir and len(resultado) > 2 and resultado[2]:
+        if permitir and len(resultado) > 2 and resultado[2] and registro.obter(ferramenta).sempre_na_conversa:
             self._sempre_permitidas.add(ferramenta)
         self._emitir({"tipo": "permissao_resolvida", "id": id_, "permitido": permitir})
         self._estado("pensando")
@@ -206,7 +218,7 @@ class Assistente:
             "historico": [list(f) for f in self.cerebro.historico()],
             "memoria": len(self.cerebro.memoria.fatos()),
             "contas": self.cerebro.contas.status(),
-            "cerebro": len(self.cerebro.projetos.projetos) if self.cerebro.projetos else 0,
+            "cerebro": (len(self.cerebro.projetos.projetos) if self.cerebro.projetos else 0) or len(self.cerebro.quadro.listar()),
         })
 
     # ---------- interno (turno) ----------
@@ -256,80 +268,11 @@ class Assistente:
 
 
 def descrever_acao(ferramenta: str, entrada: dict[str, Any]) -> tuple[str, str]:
-    """Texto do cartão de confirmação: o que o Vox quer fazer, em linguagem simples."""
-    caminho = entrada.get("file_path") or entrada.get("path") or ""
-    if ferramenta == "Bash":
-        return "Executar um comando", str(entrada.get("command", "")).strip()
-    if ferramenta == "Write":
-        return "Criar ou substituir um arquivo", caminho
-    if ferramenta == "Edit":
-        return "Alterar um arquivo", caminho
-    if ferramenta in ("WebFetch",):
-        return "Abrir uma página da web", str(entrada.get("url", ""))
-    if ferramenta in ("mcp__vox__email_enviar", "mcp__vox__email_rascunho"):
-        acao = "Enviar um e-mail" if ferramenta.endswith("enviar") else "Criar um rascunho de e-mail"
-        linhas = []
-        if entrada.get("responder_a"):
-            linhas.append(f"Resposta ao e-mail {entrada['responder_a']}")
-        else:
-            linhas.append(f"Conta: {entrada.get('conta', '')}")
-        linhas += [f"Para: {entrada.get('para', '')}", f"Assunto: {entrada.get('assunto', '')}", "",
-                   str(entrada.get("corpo", ""))]
-        return acao, "\n".join(linhas)
-    if ferramenta == "mcp__vox__email_organizar":
-        ids = entrada.get("ids") or []
-        acao = "Arquivar" if entrada.get("acao") == "arquivar" else "Mover para o spam"
-        titulo = f"{acao} {len(ids)} e-mail{'s' if len(ids) != 1 else ''}"
-        return titulo, str(entrada.get("resumo") or "\n".join(ids))
-    if ferramenta == "mcp__vox__agenda_criar":
-        linhas = [f"Conta: {entrada.get('conta', '')}", f"Título: {entrada.get('titulo', '')}",
-                  f"Início: {entrada.get('inicio', '')}", f"Fim: {entrada.get('fim', '')}"]
-        if entrada.get("local"):
-            linhas.append(f"Local: {entrada['local']}")
-        return "Criar um evento na agenda", "\n".join(linhas)
-    if ferramenta.startswith("mcp__"):
-        _, servidor, nome = (ferramenta.split("__") + ["", ""])[:3]
-        return f"Usar {nome} ({servidor})", _resumir(entrada)
-    return f"Usar a ferramenta {ferramenta}", _resumir(entrada)
-
-
-def _resumir(entrada: dict[str, Any], limite: int = 300) -> str:
-    texto = ", ".join(f"{k}: {v}" for k, v in entrada.items())
-    return texto if len(texto) <= limite else texto[: limite - 1] + "…"
+    """Texto do cartão de confirmação (vem do registro de ferramentas)."""
+    return registro.descrever_acao(ferramenta, entrada)
 
 
 def descrever_atividade(ferramenta: str, entrada: dict[str, Any]) -> tuple[str, str]:
-    """Linha de atividade mostrada na tela para toda ferramenta usada."""
-    caminho = entrada.get("file_path") or entrada.get("path") or ""
-    mapa = {
-        "Bash": ("Comando", str(entrada.get("command", "")).strip()),
-        "Write": ("Criando arquivo", caminho),
-        "Edit": ("Alterando arquivo", caminho),
-        "Read": ("Lendo arquivo", caminho),
-        "Glob": ("Procurando arquivos", str(entrada.get("pattern", ""))),
-        "Grep": ("Procurando texto", str(entrada.get("pattern", ""))),
-        "WebSearch": ("Buscando na web", str(entrada.get("query", ""))),
-        "WebFetch": ("Abrindo página", str(entrada.get("url", ""))),
-        "mcp__vox__lembrar": ("Guardando na memória", str(entrada.get("fato", ""))),
-        "mcp__vox__entregar": ("Entregando arquivo", str(entrada.get("titulo") or entrada.get("caminho", ""))),
-        "mcp__vox__cerebro_listar": ("Consultando o cérebro", str(entrada.get("status") or entrada.get("area") or "")),
-        "mcp__vox__cerebro_projeto": ("Abrindo projeto", str(entrada.get("nome", ""))),
-        "mcp__vox__cerebro_buscar": ("Buscando no cérebro", str(entrada.get("texto", ""))),
-        "mcp__vox__cerebro_atualizar": ("Atualizando projeto", str(entrada.get("nome", ""))),
-        "Skill": ("Usando a skill", str(entrada.get("skill") or entrada.get("command") or entrada.get("name") or "")),
-        "mcp__vox__esquecer": ("Removendo da memória", str(entrada.get("trecho", ""))),
-        "mcp__vox__agenda_listar": ("Consultando a agenda", str(entrada.get("dia", "hoje"))),
-        "mcp__vox__agenda_criar": ("Criando evento", str(entrada.get("titulo", ""))),
-        "mcp__vox__email_listar": ("Consultando e-mails", str(entrada.get("consulta", "")) or
-                                   ("não lidos" if entrada.get("apenas_nao_lidos") else "caixa de entrada")),
-        "mcp__vox__email_ler": ("Lendo e-mail", ""),
-        "mcp__vox__email_marcar_lido": ("Marcando como " + ("lido" if entrada.get("lido", True) is not False else "não lido"),
-                                        f"{len(entrada.get('ids') or [])} e-mail(s)"),
-        "mcp__vox__email_organizar": ("Arquivando" if entrada.get("acao") == "arquivar" else "Movendo para o spam",
-                                      f"{len(entrada.get('ids') or [])} e-mail(s)"),
-        "mcp__vox__email_rascunho": ("Criando rascunho", f"para {entrada.get('para', '')}"),
-        "mcp__vox__email_enviar": ("Enviando e-mail", f"para {entrada.get('para', '')}"),
-    }
-    if ferramenta in mapa:
-        return mapa[ferramenta]
-    return descrever_acao(ferramenta, entrada)
+    """Linha de atividade mostrada na tela para toda ferramenta usada (vem do registro)."""
+    return registro.descrever_atividade(ferramenta, entrada)
+

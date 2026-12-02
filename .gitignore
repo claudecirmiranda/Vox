@@ -11,3 +11,4 @@ workspace/cerebro/
 workspace/entregas/
 # contém nomes de clientes: não publicar
 vox/brain/mapa_inicial.json
+config.local.toml

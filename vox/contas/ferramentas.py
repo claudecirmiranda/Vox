@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from . import Contas, ErroConta
+from ..registro import Ferramenta, registrar
 
 # Rodam sem confirmação: leitura e marcar como lido (trivial e reversível).
 LEITURA = ["mcp__vox__agenda_listar", "mcp__vox__email_listar", "mcp__vox__email_ler",
@@ -198,3 +199,47 @@ def criar_ferramentas(contas: Contas) -> list[Any]:
 
     return [agenda_listar, agenda_criar, email_listar, email_ler, email_marcar_lido, email_organizar,
             email_rascunho, email_enviar]
+
+
+# ---------- registro: risco, permissão e textos de tela ----------
+def _cartao_email(e: dict[str, Any], enviar: bool) -> tuple[str, str]:
+    linhas = [f"Resposta ao e-mail {e['responder_a']}"] if e.get("responder_a") else [f"Conta: {e.get('conta', '')}"]
+    linhas += [f"Para: {e.get('para', '')}", f"Assunto: {e.get('assunto', '')}", "", str(e.get("corpo", ""))]
+    return ("Enviar um e-mail" if enviar else "Criar um rascunho de e-mail"), "\n".join(linhas)
+
+
+def _cartao_organizar(e: dict[str, Any]) -> tuple[str, str]:
+    ids = e.get("ids") or []
+    acao = "Arquivar" if e.get("acao") == "arquivar" else "Mover para o spam"
+    return f"{acao} {len(ids)} e-mail{'s' if len(ids) != 1 else ''}", str(e.get("resumo") or "\n".join(ids))
+
+
+def _cartao_agenda(e: dict[str, Any]) -> tuple[str, str]:
+    linhas = [f"Conta: {e.get('conta', '')}", f"Título: {e.get('titulo', '')}",
+              f"Início: {e.get('inicio', '')}", f"Fim: {e.get('fim', '')}"]
+    if e.get("local"):
+        linhas.append(f"Local: {e['local']}")
+    return "Criar um evento na agenda", "\n".join(linhas)
+
+
+def _qtd(e: dict[str, Any]) -> str:
+    return f"{len(e.get('ids') or [])} e-mail(s)"
+
+
+registrar(
+    Ferramenta("mcp__vox__agenda_listar", "leitura", lambda e: ("Consultando a agenda", str(e.get("dia", "hoje")))),
+    Ferramenta("mcp__vox__email_listar", "leitura", lambda e: (
+        "Consultando e-mails",
+        str(e.get("consulta", "")) or ("não lidos" if e.get("apenas_nao_lidos") else "caixa de entrada"))),
+    Ferramenta("mcp__vox__email_ler", "leitura", lambda e: ("Lendo e-mail", "")),
+    Ferramenta("mcp__vox__email_marcar_lido", "escrita", lambda e: (
+        "Marcando como " + ("lido" if e.get("lido", True) is not False else "não lido"), _qtd(e)), padrao="sempre"),
+    Ferramenta("mcp__vox__agenda_criar", "escrita", lambda e: ("Criando evento", str(e.get("titulo", ""))),
+               cartao=_cartao_agenda),
+    Ferramenta("mcp__vox__email_organizar", "escrita", lambda e: (
+        "Arquivando" if e.get("acao") == "arquivar" else "Movendo para o spam", _qtd(e)), cartao=_cartao_organizar),
+    Ferramenta("mcp__vox__email_rascunho", "escrita", lambda e: ("Criando rascunho", f"para {e.get('para', '')}"),
+               cartao=lambda e: _cartao_email(e, False)),
+    Ferramenta("mcp__vox__email_enviar", "envio", lambda e: ("Enviando e-mail", f"para {e.get('para', '')}"),
+               cartao=lambda e: _cartao_email(e, True), sempre_na_conversa=False),
+)

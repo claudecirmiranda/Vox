@@ -17,6 +17,7 @@ import json
 from datetime import date
 from pathlib import Path
 from typing import Any
+from .registro import Ferramenta, registrar
 
 CABECALHO = "# Memória do Vox\n\nFatos que o usuário pediu para lembrar. Edite à vontade.\n\n"
 LIMITE_CARACTERES = 8000  # mantém a memória enxuta no prompt
@@ -100,3 +101,11 @@ class Memoria:
 
 
 FERRAMENTAS_MEMORIA = ["mcp__vox__lembrar", "mcp__vox__esquecer"]
+
+
+registrar(
+    Ferramenta("mcp__vox__lembrar", "escrita", lambda e: ("Guardando na memória", str(e.get("fato", ""))),
+               padrao="sempre"),
+    Ferramenta("mcp__vox__esquecer", "escrita", lambda e: ("Removendo da memória", str(e.get("trecho", ""))),
+               padrao="sempre"),
+)

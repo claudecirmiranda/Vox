@@ -9,6 +9,8 @@ Comandos aceitos do navegador:
     {"tipo": "rotina", "nome": "bom_dia"}
     {"tipo": "uso"}
     {"tipo": "abrir_entrega", "caminho": str}   # abre no programa padrão do sistema
+    {"tipo": "quadro_adicionar", "titulo", "projeto"?, "prazo"?, "coluna"?}
+    {"tipo": "quadro_mover", "id", "coluna"}  /  {"tipo": "quadro_remover", "id"}
 
 GET /entrega/<caminho>?t=<token> serve um arquivo do workspace para a pré-visualização.
 
@@ -123,6 +125,9 @@ class ServidorGui:
             "uso": self.ultimos.get("uso"),
             "pendentes": list(self.pendentes.values()),
             "entregas": self.assistente.cerebro.entregas.listar(),
+            "quadro": self.assistente.cerebro.quadro.para_painel(),
+            "projetos": [pr.nome for pr in (self.assistente.cerebro.projetos.projetos
+                                            if self.assistente.cerebro.projetos else [])],
         }, ensure_ascii=False))
         try:
             async for msg in ws:
@@ -150,6 +155,19 @@ class ServidorGui:
             return
         elif tipo == "uso":
             self.assistente.emitir_uso()
+            return
+        elif tipo in ("quadro_adicionar", "quadro_mover", "quadro_remover"):
+            quadro = self.assistente.cerebro.quadro
+            try:
+                if tipo == "quadro_adicionar":
+                    quadro.adicionar(str(cmd.get("titulo", "")), str(cmd.get("projeto", "")),
+                                     str(cmd.get("prazo", "")), str(cmd.get("coluna") or "A fazer"))
+                elif tipo == "quadro_mover":
+                    quadro.mover(str(cmd.get("id", "")), str(cmd.get("coluna", "")))
+                else:
+                    quadro.remover(str(cmd.get("id", "")))
+            except ValueError as erro:
+                self.emitir({"tipo": "aviso", "texto": str(erro)})
             return
         elif tipo == "abrir_entrega":
             try:

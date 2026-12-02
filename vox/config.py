@@ -17,7 +17,8 @@ class ClaudeCfg:
     modelo: str = "sonnet"
     ferramentas: list[str] = field(default_factory=lambda: ["WebSearch", "WebFetch"])
     # Subconjunto de `ferramentas` que roda sem pedir confirmação na interface.
-    sem_confirmacao: list[str] = field(default_factory=lambda: ["WebSearch", "WebFetch"])
+    # Legado (até a v0.7): ferramentas sem confirmação. Hoje use [permissoes]; ainda é respeitado.
+    sem_confirmacao: list[str] = field(default_factory=list)
     workspace: str = "workspace"
 
 
@@ -88,6 +89,8 @@ class Config:
     memoria: MemoriaCfg = field(default_factory=MemoriaCfg)
     contas: ContasCfg = field(default_factory=ContasCfg)
     cerebro: CerebroCfg = field(default_factory=CerebroCfg)
+    # [permissoes]: ferramenta -> "sempre" | "perguntar" | "nunca" (veja vox/registro.py)
+    permissoes: dict[str, str] = field(default_factory=dict)
     raiz: Path = field(default_factory=Path.cwd)
 
     def caminho(self, relativo: str) -> Path:
@@ -95,11 +98,28 @@ class Config:
         return p if p.is_absolute() else (self.raiz / p)
 
 
+def _mesclar(base: dict, extra: dict) -> dict:
+    """Mescla tabelas TOML: o que está em `extra` vence, seção por seção."""
+    saida = dict(base)
+    for chave, valor in extra.items():
+        if isinstance(valor, dict) and isinstance(saida.get(chave), dict):
+            saida[chave] = _mesclar(saida[chave], valor)
+        else:
+            saida[chave] = valor
+    return saida
+
+
 def carregar(caminho: str | Path = "config.toml") -> Config:
+    """Lê config.toml (padrões, no Git) e, por cima, config.local.toml (seus ajustes, fora do Git)."""
     caminho = Path(caminho).resolve()
-    if not caminho.exists():
+    dados: dict = {}
+    if caminho.exists():
+        dados = tomllib.loads(caminho.read_text(encoding="utf-8"))
+    local = caminho.with_name(caminho.stem + ".local" + caminho.suffix)
+    if local.exists():
+        dados = _mesclar(dados, tomllib.loads(local.read_text(encoding="utf-8")))
+    if not dados:
         return Config(raiz=caminho.parent)
-    dados = tomllib.loads(caminho.read_text(encoding="utf-8"))
     return Config(
         nome=dados.get("assistente", {}).get("nome", "Vox"),
         claude=ClaudeCfg(**dados.get("claude", {})),
@@ -110,5 +130,6 @@ def carregar(caminho: str | Path = "config.toml") -> Config:
         memoria=MemoriaCfg(**dados.get("memoria", {})),
         contas=ContasCfg(**dados.get("contas", {})),
         cerebro=CerebroCfg(**dados.get("cerebro", {})),
+        permissoes={str(k): str(v) for k, v in dados.get("permissoes", {}).items()},
         raiz=caminho.parent,
     )

@@ -19,6 +19,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
+from .registro import Ferramenta, registrar
 
 FERRAMENTAS_ENTREGA = ["mcp__vox__entregar"]
 PREVIA = {".md": "markdown", ".markdown": "markdown", ".html": "html", ".htm": "html", ".svg": "imagem",
@@ -106,3 +107,7 @@ class Entregas:
             return {"content": [{"type": "text", "text": f"Entregue: {item['titulo']} ({item['caminho']})."}]}
 
         return [entregar]
+
+
+registrar(Ferramenta("mcp__vox__entregar", "escrita",
+                     lambda e: ("Entregando arquivo", str(e.get("titulo") or e.get("caminho", ""))), padrao="sempre"))
