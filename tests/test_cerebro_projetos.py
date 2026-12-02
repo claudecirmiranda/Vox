@@ -139,7 +139,7 @@ def test_painel_serve_entrega_com_token(tmp_path):
         servidor, url = await _servidor(tmp_path)
         try:
             async with aiohttp.ClientSession() as s:
-                async with s.ws_connect(url + "ws") as ws:
+                async with s.ws_connect(url + "ws?t=" + servidor.token) as ws:
                     await ws.receive()   # boas-vindas
                     servidor.assistente.cerebro.entregas.registrar("entregas/pagina.html", "Página")
                     ev = json.loads((await asyncio.wait_for(ws.receive(), 5)).data)

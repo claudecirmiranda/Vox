@@ -11,7 +11,13 @@ Comandos aceitos do navegador:
     {"tipo": "abrir_entrega", "caminho": str}   # abre no programa padrão do sistema
 
 GET /entrega/<caminho>?t=<token> serve um arquivo do workspace para a pré-visualização.
-O token muda a cada execução, para outras páginas do navegador não lerem o workspace.
+
+Segurança (o servidor só escuta em 127.0.0.1, mas o navegador é compartilhado):
+- Host: só aceita 127.0.0.1:<porta> e localhost:<porta>. Isso bloqueia DNS rebinding,
+  em que um site externo passa a resolver para 127.0.0.1 e lê a página (e o token).
+- WebSocket: exige o token da execução (?t=) e Origin igual ao do próprio Vox.
+  Sem isso, qualquer página aberta no navegador poderia conectar e enviar comandos.
+- O token muda a cada execução e só existe dentro da página servida pelo Vox.
 """
 
 from __future__ import annotations
@@ -39,7 +45,7 @@ class ServidorGui:
         self.ultimos: dict[str, dict[str, Any]] = {}  # último "sessao" e "uso"
         self.pendentes: dict[str, dict[str, Any]] = {}  # permissões aguardando resposta
         self.assistente = Assistente(cfg, self.emitir, usar_voz=usar_voz, usar_mic=usar_mic)
-        self.app = web.Application()
+        self.app = web.Application(middlewares=[self._so_host_local])
         self.app.router.add_get("/", self._pagina)
         self.app.router.add_get("/ws", self._ws)
         self.app.router.add_get("/entrega/{caminho:.+}", self._entrega)
@@ -67,6 +73,23 @@ class ServidorGui:
             if not ws.closed:
                 asyncio.ensure_future(ws.send_str(dados))
 
+    # ---------- segurança ----------
+    def _hosts_permitidos(self) -> set[str]:
+        return {f"127.0.0.1:{self.porta}", f"localhost:{self.porta}"}
+
+    @web.middleware
+    async def _so_host_local(self, req: web.Request, handler):
+        if req.host not in self._hosts_permitidos():
+            raise web.HTTPForbidden(text="Host não permitido.")
+        return await handler(req)
+
+    def _ws_autorizado(self, req: web.Request) -> bool:
+        if not secrets.compare_digest(req.query.get("t", ""), self.token):
+            return False
+        origem = req.headers.get("Origin")
+        # Navegadores sempre mandam Origin no WebSocket; clientes locais (testes) podem omitir.
+        return origem is None or origem in {f"http://{h}" for h in self._hosts_permitidos()}
+
     # ---------- rotas ----------
     async def _pagina(self, _req: web.Request) -> web.Response:
         html = PAGINA.read_text(encoding="utf-8").replace("{{NOME}}", self.cfg.nome).replace("{{TOKEN}}", self.token)
@@ -86,6 +109,8 @@ class ServidorGui:
         return resposta
 
     async def _ws(self, req: web.Request) -> web.WebSocketResponse:
+        if not self._ws_autorizado(req):
+            raise web.HTTPForbidden(text="Conexão recusada.")
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(req)
         self.clientes.add(ws)

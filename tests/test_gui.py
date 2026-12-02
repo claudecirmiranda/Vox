@@ -62,7 +62,7 @@ def test_conversa_pelo_websocket(tmp_path):
         try:
             async with aiohttp.ClientSession() as s:
                 assert "<title>Teste</title>" in await (await s.get(url)).text()
-                async with s.ws_connect(url + "ws") as ws:
+                async with s.ws_connect(url + "ws?t=" + servidor.token) as ws:
                     eventos.append(json.loads((await ws.receive()).data))
                     await ws.send_str(json.dumps({"tipo": "pergunta", "texto": "bom dia"}))
                     await _ate(ws, lambda e: e == {"tipo": "estado", "valor": "ocioso"}, eventos)
@@ -86,7 +86,7 @@ def test_cartao_de_permissao(tmp_path):
         servidor, url = await _servidor(tmp_path)
         respostas, pedidos = [], 0
         try:
-            async with aiohttp.ClientSession() as s, s.ws_connect(url + "ws") as ws:
+            async with aiohttp.ClientSession() as s, s.ws_connect(url + "ws?t=" + servidor.token) as ws:
                 await ws.receive()
                 for _ in range(vezes):
                     eventos = []
@@ -132,7 +132,7 @@ def test_rotina_bom_dia_sem_conta_avisa(tmp_path):
     async def rodar():
         servidor, url = await _servidor(tmp_path)
         try:
-            async with aiohttp.ClientSession() as s, s.ws_connect(url + "ws") as ws:
+            async with aiohttp.ClientSession() as s, s.ws_connect(url + "ws?t=" + servidor.token) as ws:
                 boas = json.loads((await ws.receive()).data)
                 await ws.send_str(json.dumps({"tipo": "rotina", "nome": "bom_dia"}))
                 ev = await _ate(ws, lambda e: e["tipo"] == "aviso", [])
@@ -143,3 +143,30 @@ def test_rotina_bom_dia_sem_conta_avisa(tmp_path):
     boas, aviso = asyncio.run(rodar())
     assert all(not c["conectada"] for c in boas["sessao"]["contas"])
     assert "CONTAS.md" in aviso["texto"]
+
+
+def test_websocket_exige_token_origem_e_host(tmp_path):
+    async def rodar():
+        servidor, url = await _servidor(tmp_path)
+        try:
+            async with aiohttp.ClientSession() as s:
+                for destino, cabecalhos in [
+                    (url + "ws", {}),                                                    # sem token
+                    (url + "ws?t=" + servidor.token, {"Origin": "https://site-malicioso.com"}),
+                ]:
+                    try:
+                        async with s.ws_connect(destino, headers=cabecalhos):
+                            assert False, "deveria recusar"
+                    except aiohttp.WSServerHandshakeError as erro:
+                        assert erro.status == 403
+                ok = url + "ws?t=" + servidor.token
+                async with s.ws_connect(ok, headers={"Origin": url.rstrip("/")}) as ws:
+                    assert json.loads((await ws.receive()).data)["tipo"] == "boas_vindas"
+                async with s.get(url, headers={"Host": "vox.atacante.com"}) as r:     # DNS rebinding
+                    assert r.status == 403
+                async with s.get(url) as r:
+                    assert r.status == 200 and servidor.token in await r.text()
+        finally:
+            await servidor.encerrar()
+
+    asyncio.run(rodar())

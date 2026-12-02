@@ -550,7 +550,7 @@
 
   // ---------- conexão e comandos ----------
   function conectar() {
-    ws = new WebSocket(`ws://${location.host}/ws`);
+    ws = new WebSocket(`ws://${location.host}/ws?t=${encodeURIComponent(TOKEN)}`);
     ws.onmessage = m => tratar(JSON.parse(m.data), false);
     ws.onclose = () => { definirEstado("offline"); setTimeout(conectar, 1500); };
   }

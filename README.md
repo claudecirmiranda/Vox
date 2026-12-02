@@ -2,7 +2,7 @@
 
 Um assistente pessoal por voz, inspirado no [OpenJarvis](https://openjarvis.stanford.edu), em que o raciocínio fica com o **Claude Code**, autenticado no plano Claude que você já assina, e a escuta e a fala rodam **localmente**.
 
-> Status: **v0.6: agenda e e-mail pessoais (Google e Microsoft) e corporativos (Microsoft 365, somente leitura), com resumo do dia.** Wake word e barge-in por voz entram nas próximas fases (veja o roadmap).
+> Status: **v0.7: voz, interface com orbe, memória, agenda e e-mail (Google e Microsoft), cérebro de projetos importado do Claude, entregas com pré-visualização e skills.** Wake word e barge-in por voz entram nas próximas fases (veja o roadmap).
 
 ## Como funciona
 
@@ -25,9 +25,23 @@ Um assistente pessoal por voz, inspirado no [OpenJarvis](https://openjarvis.stan
 - **Agenda e e-mail:** Gmail e Google Agenda, Outlook e Calendário da Microsoft e a conta corporativa do Microsoft 365 (somente leitura), juntos numa visão só. Ler é livre; criar evento, criar rascunho e enviar e-mail passam pelo cartão, com o texto completo. O botão **Resumo do dia** traz a agenda de hoje e os e-mails importantes. Configuração em [CONTAS.md](CONTAS.md).
 - **Monitor de uso:** o chip no topo mostra o percentual usado da janela de 5 horas do plano. O painel traz também a semana, os horários de reinício e o consumo do Vox (respostas, tokens e custo equivalente em API), registrado localmente em `dados/uso.jsonl`.
 
+## Privacidade: o que fica local e o que vai para a nuvem
+
+| Componente | Onde roda |
+| --- | --- |
+| Microfone, detecção de voz e transcrição (Whisper) | No seu computador |
+| Voz sintetizada (Piper) | No seu computador |
+| Memória, cérebro de projetos, entregas e tokens das contas | Arquivos no seu computador (`dados/` e `workspace/`) |
+| Agenda e e-mail | Nos serviços do Google e da Microsoft |
+| Raciocínio | No Claude, nos servidores da Anthropic |
+
+O que você diz ao Vox (já transcrito), e o que ele lê para responder (e-mails, eventos, arquivos do cérebro), é enviado ao Claude pela sua conta. Não use o Vox com dados que a sua política de trabalho não permite processar no Claude.
+
+A interface só escuta em `127.0.0.1` e exige um token que muda a cada execução, para que outras páginas abertas no navegador não consigam se conectar ao Vox.
+
 ## Pré-requisitos
 
-1. **Python 3.10+** e **Node 18+**.
+1. **Python 3.10+**. O Node 18+ só é necessário se você instalar o Claude Code pelo npm, como abaixo.
 2. **Claude Code** instalado e logado no seu plano:
    ```bash
    npm install -g @anthropic-ai/claude-code
@@ -147,6 +161,7 @@ workspace/CLAUDE.md   # persona do assistente
 - [x] **Fase 3 (parcial):** interface gráfica (pywebview) em tela cheia, com orbe que reage à voz
 - [x] **Fase 4:** agenda e e-mail (Google e Microsoft) e rotina de resumo do dia
 - [x] **Fase 5 (antecipada na v0.4):** memória de longo prazo, continuidade e monitor de uso do plano
+- [ ] **Próximos:** abstração de provedores (Claude e modelos locais), registro central de ferramentas e permissões, wake word e barge-in
 - [x] **v0.7:** cérebro de projetos (importação do Claude), entregas com pré-visualização e skills (Strata)
 
 ## Uso do plano e limites
