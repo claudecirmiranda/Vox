@@ -1,0 +1,161 @@
+"""Servidor local da interface: entrega a página e troca eventos por WebSocket.
+
+Comandos aceitos do navegador:
+    {"tipo": "pergunta", "texto": str}
+    {"tipo": "ouvir"}
+    {"tipo": "parar"}
+    {"tipo": "permissao_resposta", "id": str, "permitir": bool, "sempre": bool}
+    {"tipo": "nova_conversa"}
+    {"tipo": "rotina", "nome": "bom_dia"}
+    {"tipo": "uso"}
+    {"tipo": "abrir_entrega", "caminho": str}   # abre no programa padrão do sistema
+
+GET /entrega/<caminho>?t=<token> serve um arquivo do workspace para a pré-visualização.
+O token muda a cada execução, para outras páginas do navegador não lerem o workspace.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import secrets
+import socket
+from pathlib import Path
+from typing import Any
+
+from aiohttp import WSMsgType, web
+
+from ..assistente import Assistente
+from ..config import Config
+
+PAGINA = Path(__file__).with_name("index.html")
+
+
+class ServidorGui:
+    def __init__(self, cfg: Config, usar_voz: bool = True, usar_mic: bool = True) -> None:
+        self.cfg = cfg
+        self.clientes: set[web.WebSocketResponse] = set()
+        self.historico: list[dict[str, Any]] = []   # reenviado se a página recarregar
+        self.ultimos: dict[str, dict[str, Any]] = {}  # último "sessao" e "uso"
+        self.pendentes: dict[str, dict[str, Any]] = {}  # permissões aguardando resposta
+        self.assistente = Assistente(cfg, self.emitir, usar_voz=usar_voz, usar_mic=usar_mic)
+        self.app = web.Application()
+        self.app.router.add_get("/", self._pagina)
+        self.app.router.add_get("/ws", self._ws)
+        self.app.router.add_get("/entrega/{caminho:.+}", self._entrega)
+        self.token = secrets.token_urlsafe(16)
+        self._runner: web.AppRunner | None = None
+        self._tarefas: set[asyncio.Task] = set()
+        self.porta = 0
+
+    # ---------- eventos para a página ----------
+    def emitir(self, evento: dict[str, Any]) -> None:
+        tipo = evento["tipo"]
+        if tipo in ("usuario", "delta", "fim", "aviso", "ferramenta"):
+            self.historico.append(evento)
+        elif tipo == "sessao":
+            self.historico = []
+            self.ultimos["sessao"] = evento
+        elif tipo == "uso":
+            self.ultimos["uso"] = evento
+        elif tipo == "permissao":
+            self.pendentes[evento["id"]] = evento
+        elif tipo == "permissao_resolvida":
+            self.pendentes.pop(evento["id"], None)
+        dados = json.dumps(evento, ensure_ascii=False)
+        for ws in list(self.clientes):
+            if not ws.closed:
+                asyncio.ensure_future(ws.send_str(dados))
+
+    # ---------- rotas ----------
+    async def _pagina(self, _req: web.Request) -> web.Response:
+        html = PAGINA.read_text(encoding="utf-8").replace("{{NOME}}", self.cfg.nome).replace("{{TOKEN}}", self.token)
+        return web.Response(text=html, content_type="text/html")
+
+    async def _entrega(self, req: web.Request) -> web.StreamResponse:
+        if not secrets.compare_digest(req.query.get("t", ""), self.token):
+            raise web.HTTPForbidden()
+        try:
+            alvo = self.assistente.cerebro.entregas.resolver(req.match_info["caminho"])
+        except (ValueError, FileNotFoundError):
+            raise web.HTTPNotFound()
+        resposta = web.FileResponse(alvo)
+        # a página entregue roda isolada (sem acesso à interface do Vox)
+        resposta.headers["Content-Security-Policy"] = "sandbox allow-scripts allow-popups allow-forms"
+        resposta.headers["Cache-Control"] = "no-store"
+        return resposta
+
+    async def _ws(self, req: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse(heartbeat=20)
+        await ws.prepare(req)
+        self.clientes.add(ws)
+        await ws.send_str(json.dumps({
+            "tipo": "boas_vindas",
+            "nome": self.cfg.nome,
+            "mic": self.assistente.mic is not None,
+            "historico": self.historico,
+            "sessao": self.ultimos.get("sessao"),
+            "uso": self.ultimos.get("uso"),
+            "pendentes": list(self.pendentes.values()),
+            "entregas": self.assistente.cerebro.entregas.listar(),
+        }, ensure_ascii=False))
+        try:
+            async for msg in ws:
+                if msg.type == WSMsgType.TEXT:
+                    self._comando(json.loads(msg.data))
+        finally:
+            self.clientes.discard(ws)
+        return ws
+
+    def _comando(self, cmd: dict[str, Any]) -> None:
+        tipo = cmd.get("tipo")
+        if tipo == "pergunta":
+            coro = self.assistente.perguntar(str(cmd.get("texto", "")))
+        elif tipo == "ouvir":
+            coro = self.assistente.ouvir()
+        elif tipo == "parar":
+            coro = self.assistente.parar()
+        elif tipo == "rotina":
+            coro = self.assistente.rotina(str(cmd.get("nome", "")))
+        elif tipo == "nova_conversa":
+            coro = self.assistente.nova_conversa()
+        elif tipo == "permissao_resposta":
+            self.assistente.responder_permissao(
+                str(cmd.get("id", "")), bool(cmd.get("permitir")), bool(cmd.get("sempre")))
+            return
+        elif tipo == "uso":
+            self.assistente.emitir_uso()
+            return
+        elif tipo == "abrir_entrega":
+            try:
+                self.assistente.cerebro.entregas.abrir_no_sistema(str(cmd.get("caminho", "")))
+            except (ValueError, FileNotFoundError, OSError) as erro:
+                self.emitir({"tipo": "aviso", "texto": f"Não foi possível abrir o arquivo: {erro}"})
+            return
+        else:
+            return
+        tarefa = asyncio.create_task(coro)
+        self._tarefas.add(tarefa)
+        tarefa.add_done_callback(self._tarefas.discard)
+
+    # ---------- ciclo de vida ----------
+    async def iniciar(self, porta: int = 0) -> str:
+        await self.assistente.iniciar()
+        self.porta = porta or _porta_livre()
+        self._runner = web.AppRunner(self.app)
+        await self._runner.setup()
+        await web.TCPSite(self._runner, "127.0.0.1", self.porta).start()
+        return f"http://127.0.0.1:{self.porta}/"
+
+    async def encerrar(self) -> None:
+        for ws in list(self.clientes):
+            await ws.close()
+        if self._runner:
+            await self._runner.cleanup()
+        await self.assistente.encerrar()
+
+
+def _porta_livre() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]

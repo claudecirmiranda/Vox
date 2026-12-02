@@ -1,0 +1,10 @@
+{
+ "versao": 1,
+ "projetos": [
+  {"nome": "Atlas · Migração para a nuvem", "area": "Trabalho · Cliente", "status": "Em andamento",
+   "proximo_passo": "Revisar o plano de migração", "contexto": "Exemplo de projeto de cliente."},
+  {"nome": "Horta em casa", "area": "Pessoal · Família e hobbies", "status": "Parado",
+   "proximo_passo": "", "contexto": "Exemplo de projeto pessoal."}
+ ],
+ "chats": {"uuid-da-conversa-no-claude": "Atlas · Migração para a nuvem"}
+}

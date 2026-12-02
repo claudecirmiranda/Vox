@@ -1,0 +1,74 @@
+# Configuração do Vox — ajuste aqui sem mexer no código.
+
+[assistente]
+nome = "Vox"
+
+[claude]
+# "haiku" responde mais rápido e gasta menos cota; "sonnet" é o equilíbrio.
+modelo = "sonnet"
+# Ferramentas que o agente pode usar.
+# "Skill" carrega as skills de workspace/.claude/skills (ex.: Strata).
+ferramentas = ["WebSearch", "WebFetch", "Read", "Glob", "Grep", "Write", "Edit", "Bash", "Skill"]
+# Destas, as que rodam sem perguntar. As demais abrem um cartão de confirmação
+# na interface gráfica (no modo terminal, elas são sempre negadas).
+sem_confirmacao = ["WebSearch", "WebFetch", "Read", "Glob", "Grep", "Skill"]
+# Pasta de trabalho do agente: o CLAUDE.md dela define a persona, e é onde ele
+# cria arquivos e roda comandos.
+workspace = "workspace"
+
+[memoria]
+# Retoma a última conversa ao abrir o Vox (o botão "Nova conversa" começa outra).
+retomar_sessao = true
+# Onde ficam memoria.md, estado.json e o registro de uso.
+pasta_dados = "dados"
+
+[stt]
+# tiny | base | small | medium | large-v3  (small é um bom ponto de partida em pt-BR)
+modelo = "small"
+idioma = "pt"
+# auto | cpu | cuda
+# "auto" tenta a GPU e volta sozinho para a CPU se faltar alguma biblioteca da
+# CUDA (ex.: cublas64_12.dll). Use "cpu" para pular o teste na inicialização.
+dispositivo = "cpu"
+
+[microfone]
+taxa_amostragem = 16000
+# Qual microfone usar: índice ou trecho do nome. Vazio = padrão do Windows.
+# Descubra com:  python -m vox.diagnostico_mic
+dispositivo = ""
+# Microfone de matriz com a voz em um canal só: 1, 2... (0 = mistura)
+canal = 0
+# Ganho por software (dB) para microfone com nível muito baixo
+ganho_db = 0
+# 0 a 3 — quanto maior, mais agressivo em descartar ruído
+vad_agressividade = 2
+# milissegundos de silêncio que encerram a fala
+silencio_fim_ms = 800
+# limite de segurança para uma única fala
+duracao_max_s = 30
+
+[tts]
+# Baixe com:  python -m piper.download_voices pt_BR-faber-medium --download-dir vozes
+voz = "vozes/pt_BR-faber-medium.onnx"
+velocidade = 1.0
+
+[interface]
+# Abre a janela em tela cheia (F11 alterna).
+tela_cheia = true
+
+[contas]
+# Agenda e e-mail. Passo a passo de configuração em CONTAS.md.
+fuso = "America/Sao_Paulo"
+# JSON do cliente OAuth (App para computador) baixado do Google Cloud
+google_credenciais = "dados/google-oauth.json"
+# ID do aplicativo (client id) registrado no Microsoft Entra
+microsoft_client_id = ""
+# Conta corporativa (Microsoft 365), somente leitura: ID do app "Vox Trabalho"
+trabalho_client_id = ""
+# "organizations" aceita qualquer empresa; pode ser o ID do diretório da empresa
+trabalho_locatario = "organizations"
+
+[cerebro]
+# Projetos e conversas do Claude (python -m vox --importar-claude export.zip).
+# Contém dados de clientes: fica fora do Git. Prefira um disco criptografado.
+pasta = "workspace/cerebro"

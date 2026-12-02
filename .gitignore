@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+vozes/*.onnx
+vozes/*.onnx.json
+.env
+dados/
+workspace/cerebro/
+workspace/entregas/
+# contém nomes de clientes: não publicar
+vox/brain/mapa_inicial.json
