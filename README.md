@@ -170,4 +170,6 @@ O Vox foi feito para **uso pessoal**, dentro do uso individual previsto nos plan
 
 ## Licença
 
-[MIT](LICENSE).
+O código do Vox está sob a licença [MIT](LICENSE).
+
+As dependências têm licenças próprias e são instaladas pelo `pip` no seu ambiente, sem ser distribuídas junto com o Vox. Atenção a uma delas: o motor de voz **Piper** (`piper-tts`) é distribuído sob **GPL-3.0**. A voz pt_BR-faber usa dados CC0. As demais dependências (faster-whisper, webrtcvad, aiohttp, pywebview, msal, bibliotecas do Google) são MIT, BSD ou Apache-2.0. Se for redistribuir o Vox empacotado com o Piper, como num instalador, siga os termos da GPL-3.0.

@@ -9,8 +9,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
   :root {
-    --noite: #0B1020;
-    --noite-2: #141C33;
+    --noite: #060A18;
+    --noite-2: #0E1430;
     --texto: #EEF2FA;
     --texto-suave: #93A0BC;
     --texto-fraco: #5E6A86;
@@ -39,7 +39,12 @@
     z-index: 3;
   }
   .marca { font-weight: 700; font-size: 1.0625rem; letter-spacing: 0.01em; color: var(--texto-suave); }
-  .acoes { display: flex; gap: 4px; }
+  .acoes {
+    display: flex; gap: 4px; align-items: center; padding: 5px;
+    border-radius: 18px; background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%);
+  }
 
   button {
     font: inherit;
@@ -848,25 +853,41 @@
   });
 
   // ---------- orbe ----------
+  // Fitas de luz translúcidas que se entrelaçam (curvas fechadas com fase própria),
+  // somadas em modo "lighter"; partículas em órbita; ondas sonoras nas laterais;
+  // fundo de nebulosa com bokeh. Cores e ritmo mudam por estado; a fala modula tudo.
   const canvas = el("orbe"), ctx = canvas.getContext("2d");
   const reduzir = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const PERFIS = {
-    //          cor principal, cor secundária, deformação, velocidade, brilho, escala
-    offline:  { a: "#4A5568", b: "#718096", def: 0.015, vel: 0.3, luz: 0.25, esc: 0.92 },
-    ocioso:   { a: "#3D6BFF", b: "#6FD3FF", def: 0.016, vel: 0.5, luz: 0.55, esc: 1.0 },
-    ouvindo:  { a: "#12B5A6", b: "#7BF1E1", def: 0.026, vel: 1.2, luz: 0.8, esc: 1.04 },
-    pensando: { a: "#6D4BFF", b: "#D08CFF", def: 0.032, vel: 2.6, luz: 0.7, esc: 0.96 },
-    aguardando: { a: "#8FA3FF", b: "#EEF2FF", def: 0.018, vel: 0.6, luz: 0.95, esc: 0.98 },
-    falando:  { a: "#FF8A3D", b: "#FFD166", def: 0.022, vel: 1.4, luz: 0.85, esc: 1.0 },
+    //            cor A (frio)  cor B (quente)  amplitude  velocidade  brilho  escala  ondas laterais
+    offline:    { a: "#5B6B85", b: "#7D6E99", amp: 0.10, vel: 0.15, luz: 0.35, esc: 0.90, onda: 0.0 },
+    ocioso:     { a: "#3FD8FF", b: "#9B6BFF", amp: 0.16, vel: 0.35, luz: 0.85, esc: 1.00, onda: 0.0 },
+    ouvindo:    { a: "#2EF2D0", b: "#3FA9FF", amp: 0.20, vel: 0.70, luz: 1.00, esc: 1.05, onda: 0.55 },
+    pensando:   { a: "#8A6BFF", b: "#FF5FD2", amp: 0.26, vel: 1.30, luz: 0.95, esc: 0.96, onda: 0.10 },
+    aguardando: { a: "#BFD2FF", b: "#FFE9A8", amp: 0.12, vel: 0.30, luz: 1.00, esc: 0.98, onda: 0.0 },
+    falando:    { a: "#45E3FF", b: "#FF6AD5", amp: 0.18, vel: 0.80, luz: 1.00, esc: 1.00, onda: 0.35 },
   };
   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-  const cor = (c, a) => `rgba(${c.map(Math.round).join(",")},${a})`;
+  const cor = (c, a) => `rgba(${c.map(v => Math.round(Math.max(0, Math.min(255, v)))).join(",")},${a})`;
   const mistura = (c, alvo, t) => c.map((v, i) => v + (alvo[i] - v) * t);
   const BRANCO = [255, 255, 255];
-  const atual = { a: rgb("#4A5568"), b: rgb("#718096"), def: 0.02, vel: 0.3, luz: 0.25, esc: 0.92, nivel: 0 };
+  const atual = { a: rgb("#5B6B85"), b: rgb("#7D6E99"), amp: 0.1, vel: 0.15, luz: 0.35, esc: 0.9, onda: 0, nivel: 0 };
   let t = 0, ultimo = performance.now();
-  const ondas = []; // anéis do "ouvindo"
-  let proximaOnda = 0;
+
+  // cada fita: uma curva fechada inclinada, com harmônicos e fase próprios
+  const FITAS = Array.from({ length: 9 }, (_, i) => ({
+    fase: i * 1.13, giro: (i / 9) * Math.PI, achatamento: 0.42 + 0.55 * ((i * 5) % 9) / 9,
+    h1: 2 + (i % 3), h2: 3 + (i % 4), vel: 0.6 + ((i * 13) % 7) / 10, mistura: i / 8,
+    largura: 0.6 + ((i * 7) % 5) / 4,
+  }));
+  const ORBITA = Array.from({ length: 70 }, (_, i) => ({
+    ang: Math.random() * Math.PI * 2, raio: 1.15 + Math.random() * 0.5, vel: 0.05 + Math.random() * 0.15,
+    tam: 0.6 + Math.random() * 1.6, brilho: 0.3 + Math.random() * 0.7, inclinacao: 0.5 + Math.random() * 0.5,
+  }));
+  const BOKEH = Array.from({ length: 36 }, () => ({
+    x: Math.random(), y: Math.random(), r: 1 + Math.random() * 4, vx: (Math.random() - 0.5) * 0.004,
+    vy: -0.002 - Math.random() * 0.006, a: 0.15 + Math.random() * 0.45, quente: Math.random() < 0.3,
+  }));
 
   function nivelDaFala(agora) {
     if (!envelope || !envelope.valores.length) return 0;
@@ -876,20 +897,69 @@
     return Number.isFinite(v) ? v : 0;
   }
 
-  // contorno orgânico: soma de senoides no raio
-  function bolha(cx, cy, r, def, fase, semente) {
-    const N = 96;
+  function fundo(w, h, agora) {
+    // nebulosa: manchas grandes e lentas, frias embaixo à esquerda e quentes em cima à direita
+    const s = agora / 1000;
+    const manchas = [
+      [0.12 + 0.03 * Math.sin(s * 0.05), 0.80, 0.55, atual.a, 0.16],
+      [0.92, 0.18 + 0.03 * Math.cos(s * 0.04), 0.50, atual.b, 0.14],
+      [0.95, 0.85, 0.35, mistura(atual.a, atual.b, 0.5), 0.08],
+    ];
+    for (const [x, y, r, c, a] of manchas) {
+      const g = ctx.createRadialGradient(x * w, y * h, 0, x * w, y * h, r * Math.max(w, h));
+      g.addColorStop(0, cor(c, a * (0.5 + atual.luz * 0.5)));
+      g.addColorStop(1, cor(c, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    }
+    // bokeh: pontos de luz desfocados subindo devagar
+    for (const b of BOKEH) {
+      if (!reduzir) { b.x += b.vx * 0.016; b.y += b.vy * 0.016; }
+      if (b.y < -0.02) { b.y = 1.02; b.x = Math.random(); }
+      const c = b.quente ? atual.b : atual.a;
+      const x = b.x * w, y = b.y * h, r = b.r * 3;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, cor(mistura(c, BRANCO, 0.3), b.a * 0.6));
+      g.addColorStop(1, cor(c, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+  }
+
+  function fita(cx, cy, R, f, amp, tempo, fio = 0) {
+    // fio > 0 desloca levemente fase e raio: vários fios lado a lado formam uma faixa sedosa
+    tempo += fio * 0.035; R *= 1 - fio * 0.011;
+    const N = 110, cg = Math.cos(f.giro + tempo * 0.07 * f.vel), sg = Math.sin(f.giro + tempo * 0.07 * f.vel);
     ctx.beginPath();
     for (let i = 0; i <= N; i++) {
       const th = (i / N) * Math.PI * 2;
-      const k = 1
-        + def * Math.sin(3 * th + fase * 1.1 + semente)
-        + def * 0.7 * Math.sin(5 * th - fase * 1.7 + semente * 2)
-        + def * 0.4 * Math.sin(7 * th + fase * 2.3 + semente * 3);
-      const x = cx + Math.cos(th) * r * k, y = cy + Math.sin(th) * r * k;
+      const k = 1 + amp * Math.sin(f.h1 * th + tempo * f.vel + f.fase)
+                  + amp * 0.6 * Math.sin(f.h2 * th - tempo * f.vel * 1.3 + f.fase * 2);
+      const x0 = Math.cos(th) * R * k, y0 = Math.sin(th) * R * k * f.achatamento;
+      const x = cx + x0 * cg - y0 * sg, y = cy + x0 * sg + y0 * cg;
       i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     }
     ctx.closePath();
+  }
+
+  function ondasLaterais(cx, cy, R, forca, tempo) {
+    if (forca < 0.02) return;
+    for (const lado of [-1, 1]) {
+      for (let camada = 0; camada < 3; camada++) {
+        ctx.beginPath();
+        const comp = R * (0.9 + camada * 0.15), x0 = cx + lado * R * 0.92;
+        for (let i = 0; i <= 60; i++) {
+          const u = i / 60, x = x0 + lado * u * comp;
+          const env = Math.sin(Math.PI * u) * (1 - u * 0.6);
+          const y = cy + env * forca * R * 0.32 * Math.sin(u * 26 - tempo * 6 + camada * 1.7)
+                       * Math.sin(u * 9 + tempo * 2 + camada);
+          i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        }
+        ctx.strokeStyle = cor(mistura(camada % 2 ? atual.b : atual.a, BRANCO, 0.2), 0.5 - camada * 0.12);
+        ctx.lineWidth = 1.4 - camada * 0.3;
+        ctx.stroke();
+      }
+    }
   }
 
   function desenhar(agora) {
@@ -899,89 +969,98 @@
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
     ctx.clearRect(0, 0, w, h);
 
     // transição suave entre estados
     const p = PERFIS[estado] || PERFIS.ocioso;
-    const k = 1 - Math.exp(-dt * 4);
+    const k = 1 - Math.exp(-dt * 3);
     atual.a = mistura(atual.a, rgb(p.a), k);
     atual.b = mistura(atual.b, rgb(p.b), k);
-    ["def", "vel", "luz", "esc"].forEach(n => atual[n] += (p[n] - atual[n]) * k);
+    ["amp", "vel", "luz", "esc", "onda"].forEach(n => atual[n] += (p[n] - atual[n]) * k);
     const alvoNivel = estado === "falando" ? nivelDaFala(agora) : 0;
-    atual.nivel += (alvoNivel - atual.nivel) * (1 - Math.exp(-dt * 20));
-    t += dt * atual.vel * (reduzir ? 0.3 : 1);
+    atual.nivel += (alvoNivel - atual.nivel) * (1 - Math.exp(-dt * 18));
+    t += dt * atual.vel * (reduzir ? 0.25 : 1);
 
-    // posição: centro da área acima da legenda
+    fundo(w, h, agora);
+
+    // posição: centro da área entre a barra superior e a legenda; encolhe com o cartão aberto
     const legendaTopo = document.querySelector(".legenda").getBoundingClientRect().top;
     const topoFim = document.querySelector(".topo").getBoundingClientRect().bottom;
-    // o espaço do orbe é o que sobra entre a barra superior e a legenda; com o cartão
-    // de confirmação aberto ele encolhe, então o orbe encolhe junto em vez de cobrir o texto
     const area = Math.max(48, legendaTopo - topoFim);
     const cx = w / 2, cy = topoFim + area / 2;
-    const respiracao = estado === "ocioso" ? Math.sin(agora / 1600) * 0.02 : 0;
-    const base = Math.max(14, Math.min(area * 0.34, w * 0.22, 210));
-    const R = base * (atual.esc + respiracao + atual.nivel * 0.16);
-    const def = atual.def + atual.nivel * 0.05;
+    const respiracao = Math.sin(agora / 1800) * 0.025;
+    const base = Math.max(14, Math.min(area * 0.30, w * 0.18, 190));
+    const R = base * (atual.esc + respiracao + atual.nivel * 0.14);
+    const amp = atual.amp + atual.nivel * 0.12;
 
-    // 1) halo externo
-    let g = ctx.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 2.4);
-    g.addColorStop(0, cor(atual.a, 0.32 * atual.luz));
-    g.addColorStop(0.45, cor(atual.b, 0.10 * atual.luz));
-    g.addColorStop(1, cor(atual.a, 0));
+    ctx.globalCompositeOperation = "lighter";
+
+    // halo
+    let g = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 2.2);
+    g.addColorStop(0, cor(mistura(atual.a, atual.b, 0.5), 0.22 * atual.luz));
+    g.addColorStop(0.5, cor(atual.a, 0.06 * atual.luz));
+    g.addColorStop(1, cor(atual.b, 0));
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(cx - R * 2.4, cy - R * 2.4, R * 4.8, R * 4.8);
 
-    // 2) anéis quando está ouvindo
-    if (estado === "ouvindo" && agora > proximaOnda) { ondas.push({ r: R, a: 0.45 }); proximaOnda = agora + 900; }
-    for (let i = ondas.length - 1; i >= 0; i--) {
-      const o = ondas[i];
-      o.r += dt * R * 0.45; o.a -= dt * 0.5;
-      if (o.a <= 0) { ondas.splice(i, 1); continue; }
-      ctx.strokeStyle = cor(atual.b, o.a);
-      ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(cx, cy, o.r, 0, Math.PI * 2); ctx.stroke();
-    }
-
-    // 3) corpo principal
-    bolha(cx, cy, R, def, t, 0);
-    g = ctx.createRadialGradient(cx - R * 0.25, cy - R * 0.3, R * 0.1, cx, cy, R * 1.1);
-    g.addColorStop(0, cor(mistura(atual.b, BRANCO, 0.35), 1));
-    g.addColorStop(0.55, cor(atual.a, 1));
-    g.addColorStop(1, cor(mistura(atual.a, [8, 12, 30], 0.55), 1));
-    ctx.fillStyle = g;
-    ctx.fill();
-
-    // 4) correntes internas (dá o aspecto líquido)
-    ctx.save();
-    bolha(cx, cy, R, def, t, 0);
-    ctx.clip();
-    ctx.globalCompositeOperation = "screen";
-    ctx.filter = `blur(${Math.round(R * 0.14)}px)`;   // correntes difusas, sem bordas duras
-    for (let j = 0; j < 3; j++) {
-      const ang = t * (0.6 + j * 0.25) + j * 2.1;
-      const ox = cx + Math.cos(ang) * R * 0.35, oy = cy + Math.sin(ang * 1.3) * R * 0.3;
-      const rr = R * (0.55 - j * 0.1);
-      bolha(ox, oy, rr, def * 1.6, t * 1.4 + j, j + 1);
-      const gi = ctx.createRadialGradient(ox, oy, 0, ox, oy, rr * 1.1);
-      const c = j % 2 ? atual.a : atual.b;
-      gi.addColorStop(0, cor(mistura(c, BRANCO, 0.25), 0.6));
-      gi.addColorStop(1, cor(c, 0));
-      ctx.fillStyle = gi;
+    // volume: véus translúcidos preenchidos
+    for (let i = 0; i < FITAS.length; i += 3) {
+      const f = FITAS[i];
+      fita(cx, cy, R * 0.92, f, amp, t);
+      ctx.fillStyle = cor(mistura(atual.a, atual.b, f.mistura), 0.035 * atual.luz);
       ctx.fill();
     }
-    ctx.restore();
 
-    // 5) reflexo de vidro e borda luminosa
-    g = ctx.createRadialGradient(cx - R * 0.35, cy - R * 0.45, 0, cx - R * 0.35, cy - R * 0.45, R * 0.6);
-    g.addColorStop(0, "rgba(255,255,255,0.35)");
-    g.addColorStop(1, "rgba(255,255,255,0)");
+    // fitas: duas passadas (brilho largo e fio fino) com gradiente cônico frio → quente
+    const conica = ctx.createConicGradient ? ctx.createConicGradient(t * 0.4, cx, cy) : null;
+    if (conica) {
+      conica.addColorStop(0, cor(atual.a, 1));
+      conica.addColorStop(0.35, cor(mistura(atual.a, BRANCO, 0.45), 1));
+      conica.addColorStop(0.6, cor(atual.b, 1));
+      conica.addColorStop(0.85, cor(mistura(atual.a, atual.b, 0.5), 1));
+      conica.addColorStop(1, cor(atual.a, 1));
+    }
+    const FIOS = reduzir ? 3 : 7;
+    for (const f of FITAS) {
+      ctx.strokeStyle = conica || cor(mistura(atual.a, atual.b, f.mistura), 1);
+      // brilho largo da faixa
+      fita(cx, cy, R, f, amp, t, FIOS / 2);
+      ctx.globalAlpha = 0.07 * atual.luz * (1 + atual.nivel * 0.6);
+      ctx.lineWidth = 7 * f.largura;
+      ctx.stroke();
+      // fios finos: borda mais clara, miolo mais transparente
+      for (let fio = 0; fio < FIOS; fio++) {
+        const borda = fio === 0 || fio === FIOS - 1;
+        fita(cx, cy, R, f, amp, t, fio);
+        ctx.globalAlpha = (borda ? 0.55 : 0.16) * atual.luz * (1 + atual.nivel * 0.5);
+        ctx.lineWidth = borda ? 1.1 : 0.7;
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // núcleo claro
+    g = ctx.createRadialGradient(cx - R * 0.15, cy - R * 0.2, 0, cx, cy, R * 0.7);
+    g.addColorStop(0, cor(mistura(atual.a, BRANCO, 0.7), 0.18 * atual.luz + atual.nivel * 0.15));
+    g.addColorStop(1, cor(atual.a, 0));
     ctx.fillStyle = g;
-    bolha(cx, cy, R, def, t, 0);
-    ctx.fill();
-    ctx.strokeStyle = cor(mistura(atual.b, BRANCO, 0.4), 0.35 + atual.nivel * 0.4);
-    ctx.lineWidth = 1.25;
-    ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, R * 0.8, 0, Math.PI * 2); ctx.fill();
 
+    // partículas em órbita (anel inclinado)
+    for (const q of ORBITA) {
+      if (!reduzir) q.ang += dt * q.vel * (0.5 + atual.vel);
+      const rr = R * q.raio * (1 + atual.nivel * 0.1);
+      const x = cx + Math.cos(q.ang) * rr, y = cy + Math.sin(q.ang) * rr * q.inclinacao;
+      const frente = (Math.sin(q.ang) + 1) / 2;
+      ctx.fillStyle = cor(mistura(frente > 0.5 ? atual.a : atual.b, BRANCO, 0.5), q.brilho * (0.25 + 0.6 * frente) * atual.luz);
+      ctx.beginPath(); ctx.arc(x, y, q.tam * (0.6 + frente * 0.6), 0, Math.PI * 2); ctx.fill();
+    }
+
+    // ondas sonoras nas laterais (ouvindo e falando)
+    ondasLaterais(cx, cy, R, atual.onda + atual.nivel * 0.9, t * 1.5);
+
+    ctx.globalCompositeOperation = "source-over";
     requestAnimationFrame(desenhar);
   }
 
