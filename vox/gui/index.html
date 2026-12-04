@@ -161,6 +161,33 @@
             backdrop-filter: blur(18px);
   }
   .barra:focus-within { border-color: rgba(255, 255, 255, 0.28); }
+  .barra { padding-left: 6px; }
+  .clipe { color: var(--texto-suave); background: none; }
+  .clipe:hover { color: var(--texto); background: var(--vidro); }
+  .anexos {
+    width: min(720px, 92vw); display: flex; gap: 10px; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; margin-bottom: 8px;
+  }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; max-width: 280px; padding: 5px 6px 5px 10px;
+    border-radius: 999px; background: var(--vidro); border: 1px solid var(--vidro-borda); font-size: 0.8125rem;
+  }
+  .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip[data-estado="enviando"] { opacity: 0.6; }
+  .chip[data-estado="erro"] { border-color: rgba(255, 106, 106, 0.5); color: #FFB0B0; }
+  .chip button { width: 20px; height: 20px; border-radius: 50%; color: var(--texto-fraco); font-size: 0.9rem; line-height: 1; }
+  .chip button:hover { background: rgba(255, 255, 255, 0.1); color: var(--texto); }
+  .anexo-projeto { display: flex; gap: 8px; align-items: center; font-size: 0.8125rem; color: var(--texto-fraco); }
+  .anexo-projeto select {
+    font: inherit; color: var(--texto); background: var(--vidro); border: 1px solid var(--vidro-borda);
+    border-radius: 10px; padding: 5px 8px; max-width: 260px;
+  }
+  body.arrastando::after {
+    content: "Solte para anexar"; position: fixed; inset: 16px; border: 2px dashed rgba(111, 168, 255, 0.6);
+    border-radius: 24px; display: grid; place-items: center; font-size: 1.25rem; color: #CFE0FF;
+    background: rgba(6, 10, 24, 0.55); z-index: 50; pointer-events: none;
+  }
   textarea {
     flex: 1;
     resize: none;
@@ -372,6 +399,70 @@
   .cartao .acoes-cartao button.confirmar { width: auto; padding: 0 8px; color: #FFB0B0; }
   .coluna .vazia { font-size: 0.8125rem; color: var(--texto-fraco); padding: 6px 2px; }
   @media (max-width: 760px) { .colunas { grid-template-columns: 1fr; } }
+  /* ---------- mosaico de notícias ---------- */
+  .mosaico {
+    position: fixed; inset: 0; z-index: 4; display: grid; grid-template-rows: auto 1fr;
+    background: rgba(6, 10, 24, 0.86); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px);
+    opacity: 0; pointer-events: none; transition: opacity 0.25s ease;
+  }
+  .mosaico.aberto { opacity: 1; pointer-events: auto; }
+  .mosaico-topo {
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 18px clamp(16px, 4vw, 48px) 12px;
+  }
+  .mosaico-topo h2 { margin: 0; font-size: 1.375rem; font-weight: 650; letter-spacing: -0.01em; }
+  .mosaico-topo .quando { color: var(--texto-fraco); font-size: 0.8125rem; }
+  .filtros { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
+  .filtros button {
+    padding: 6px 12px; border-radius: 999px; font-size: 0.8125rem; color: var(--texto-suave);
+    background: var(--vidro); border: 1px solid var(--vidro-borda);
+  }
+  .filtros button[aria-pressed="true"] { background: var(--texto); color: var(--noite); border-color: transparent; }
+  .mosaico-corpo { overflow-y: auto; padding: 4px clamp(16px, 4vw, 48px) 40px; }
+  .mosaico-corpo section { margin-bottom: 28px; }
+  .mosaico-corpo h3 { margin: 0 0 10px; font-size: 1rem; font-weight: 600; color: var(--texto-suave); }
+  .grade-noticias {
+    display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); grid-auto-rows: 170px;
+    grid-auto-flow: dense;
+  }
+  .noticia {
+    position: relative; overflow: hidden; border-radius: 14px; text-align: left; color: #fff;
+    background: linear-gradient(135deg, #1B2550, #3A2A6B); border: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex; flex-direction: column; justify-content: flex-end; padding: 0; cursor: pointer;
+  }
+  .noticia.grande { grid-column: span 2; grid-row: span 2; }
+  .noticia.larga { grid-column: span 2; }
+  .noticia.larga b { font-size: 1.125rem; }
+  .noticia img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 0.4s ease; }
+  .noticia:hover img, .noticia:focus-visible img { transform: scale(1.04); }
+  .noticia::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(4, 7, 18, 0) 30%, rgba(4, 7, 18, 0.88) 100%);
+  }
+  .noticia .info { position: relative; z-index: 1; padding: 12px 14px; display: grid; gap: 4px; }
+  .noticia .meta { font-size: 0.75rem; color: rgba(255, 255, 255, 0.72); }
+  .noticia b { font-weight: 600; font-size: 0.9375rem; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .noticia.grande b { font-size: 1.25rem; -webkit-line-clamp: 4; }
+  .noticia:focus-visible { outline: 2px solid #8DB8FF; outline-offset: 2px; }
+  .mosaico-vazio { color: var(--texto-suave); padding: 40px 0; }
+  .zoom {
+    position: fixed; inset: 0; z-index: 1; display: grid; place-items: center; padding: 24px;
+    background: rgba(4, 7, 18, 0.6);
+  }
+  .zoom[hidden] { display: none; }
+  .zoom-cartao {
+    width: min(760px, 100%); max-height: calc(100vh - 48px); overflow-y: auto; border-radius: 18px;
+    background: #0E1430; border: 1px solid var(--vidro-borda); box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+  }
+  .zoom-cartao img { width: 100%; max-height: 42vh; object-fit: cover; display: block; border-radius: 18px 18px 0 0; }
+  .zoom-texto { padding: 18px 24px 22px; display: grid; gap: 10px; }
+  .zoom-texto .meta { font-size: 0.8125rem; color: var(--texto-fraco); }
+  .zoom-texto h2 { margin: 0; font-size: 1.5rem; line-height: 1.25; font-weight: 650; }
+  .zoom-texto p { margin: 0; color: var(--texto-suave); line-height: 1.55; }
+  .zoom-resumo { border-left: 3px solid #6FA8FF; padding: 4px 0 4px 14px; color: var(--texto) !important; white-space: pre-wrap; }
+  .zoom-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+  .zoom-acoes button { padding: 9px 16px; border-radius: 12px; font-size: 0.9rem; font-weight: 600; background: var(--vidro); color: var(--texto); border: 1px solid var(--vidro-borda); }
+  .zoom-acoes button.primario { background: var(--texto); color: var(--noite); border-color: transparent; }
+  @media (max-width: 640px) { .noticia.grande, .noticia.larga { grid-column: span 1; } }
 </style>
 </head>
 <body>
@@ -385,6 +476,9 @@
       <button class="chip-uso" id="btn-uso" aria-label="Uso do plano" title="Uso do plano" aria-pressed="false">
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="rgba(255,255,255,.15)" stroke-width="2.5"/><circle id="anel-uso" cx="8" cy="8" r="6.5" fill="none" stroke="#6FA8FF" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="0 41" transform="rotate(-90 8 8)"/></svg>
         <span id="chip-uso-texto">Uso</span>
+      </button>
+      <button class="icone" id="btn-noticias" aria-label="Notícias" title="Notícias">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2"/><path d="M8 9h5M8 13h5M8 16h3"/></svg>
       </button>
       <button class="icone" id="btn-quadro" aria-label="Quadro de tarefas" title="Quadro de tarefas" aria-pressed="false">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>
@@ -428,7 +522,17 @@
         <button type="button" class="permitir" id="perm-permitir">Permitir</button>
       </div>
     </section>
+    <div class="anexos" id="anexos" hidden>
+      <div class="chips" id="chips"></div>
+      <label class="anexo-projeto">Projeto
+        <select id="anexo-projeto"><option value="">Sem projeto</option></select>
+      </label>
+    </div>
     <form class="barra" id="form">
+      <button type="button" class="redondo clipe" id="clipe" aria-label="Anexar arquivo" title="Anexar arquivo">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.5 3.5 0 0 1 5 5l-8.6 8.6a2 2 0 0 1-2.8-2.8l7.9-7.9"/></svg>
+      </button>
+      <input type="file" id="arquivo" multiple hidden>
       <textarea id="texto" rows="1" placeholder="Pergunte alguma coisa" aria-label="Mensagem"></textarea>
       <button type="button" class="redondo mic" id="mic" aria-label="Falar" title="Falar">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
@@ -469,6 +573,37 @@
     </header>
     <div class="uso-corpo" id="uso-corpo"></div>
   </aside>
+
+  <section class="mosaico" id="mosaico" aria-label="Notícias" aria-hidden="true">
+    <header class="mosaico-topo">
+      <h2>Notícias</h2>
+      <span class="quando" id="noticias-quando"></span>
+      <div class="filtros" id="filtros" role="group" aria-label="Categorias"></div>
+      <button class="icone" id="noticias-atualizar" aria-label="Atualizar notícias" title="Atualizar">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+      </button>
+      <button class="icone" id="noticias-fechar" aria-label="Fechar notícias" title="Fechar (Esc)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <div class="mosaico-corpo" id="mosaico-corpo"></div>
+    <div class="zoom" id="zoom" hidden>
+      <article class="zoom-cartao" role="dialog" aria-modal="true" aria-labelledby="zoom-titulo">
+        <img id="zoom-img" alt="">
+        <div class="zoom-texto">
+          <span class="meta" id="zoom-meta"></span>
+          <h2 id="zoom-titulo"></h2>
+          <p id="zoom-desc"></p>
+          <p class="zoom-resumo" id="zoom-resumo" hidden></p>
+          <div class="zoom-acoes">
+            <button type="button" class="primario" id="zoom-resumir">Resumir com o Vox</button>
+            <button type="button" id="zoom-abrir">Abrir no navegador</button>
+            <button type="button" id="zoom-fechar">Voltar ao mosaico</button>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
 
   <aside class="historico quadro" id="painel-quadro" aria-label="Quadro de tarefas">
     <header>
@@ -572,12 +707,17 @@
         noHistorico("h-usuario", ev.texto);
         break;
       case "delta":
+        if (resumindo && !reproduzindo) {
+          const r = el("zoom-resumo");
+          r.textContent = (r.textContent === "Resumindo…" ? "" : r.textContent) + ev.texto;
+        }
         respostaAtual += ev.texto;
         if (!itemHistorico) itemHistorico = noHistorico("h-vox", "");
         itemHistorico.textContent = respostaAtual.slice(inicioItem).trim();
         if (!reproduzindo) mostrarResposta();
         break;
       case "fim":
+        if (resumindo) { resumindo = null; el("zoom-resumir").disabled = false; }
         gerando = false;
         respostaAtual = respostaAtual.trim();
         if (!reproduzindo) mostrarResposta();
@@ -605,7 +745,15 @@
       case "uso": desenharUso(ev); break;
       case "entrega": receberEntrega(ev.item, reproduzindo); break;
       case "quadro": quadro = ev; desenharQuadro(); break;
-      case "permissao": pendentes.push(ev); mostrarPermissao(); break;
+      case "projetos": preencherProjetos(ev.nomes); break;
+      case "noticias_carregando": noticias.carregando = true; if (mosaicoAberto()) desenharMosaico(); break;
+      case "noticias":
+        noticias = ev;
+        if (ev.categoria) filtro = noticias.categorias.find(c => c.toLowerCase().includes(ev.categoria.toLowerCase())) || "";
+        if (ev.abrir && !reproduzindo) abrirMosaico(true);
+        desenharMosaico();
+        break;
+      case "permissao": pendentes.push(ev); if (mosaicoAberto() && !reproduzindo) abrirMosaico(false); mostrarPermissao(); break;
       case "permissao_resolvida": {
         const i = pendentes.findIndex(p => p.id === ev.id);
         if (i >= 0) pendentes.splice(i, 1);
@@ -625,12 +773,63 @@
   const texto = el("texto");
   const ajustarAltura = () => { texto.style.height = "auto"; texto.style.height = texto.scrollHeight + "px"; };
 
+  // ---------- anexos ----------
+  let anexos = [];   // {id, nome, caminho?, estado: enviando|pronto|erro}
+  function desenharAnexos() {
+    el("anexos").hidden = !anexos.length;
+    el("chips").innerHTML = "";
+    anexos.forEach(a => {
+      const c = document.createElement("span");
+      c.className = "chip"; c.dataset.estado = a.estado;
+      c.title = a.estado === "erro" ? a.erro : a.nome;
+      c.innerHTML = `<span></span><button type="button" aria-label="Remover anexo">×</button>`;
+      c.firstChild.textContent = (a.estado === "enviando" ? "Enviando… " : "") + a.nome;
+      c.querySelector("button").addEventListener("click", () => { anexos = anexos.filter(x => x !== a); desenharAnexos(); });
+      el("chips").appendChild(c);
+    });
+  }
+  async function anexar(arquivos) {
+    for (const f of arquivos) {
+      const a = { id: Math.random().toString(36).slice(2), nome: f.name, estado: "enviando" };
+      anexos.push(a); desenharAnexos();
+      const dados = new FormData(); dados.append("arquivo", f, f.name);
+      try {
+        const r = await fetch(`/anexo?t=${encodeURIComponent(TOKEN)}`, { method: "POST", body: dados });
+        if (!r.ok) throw new Error(r.status === 413 ? "Arquivo grande demais (máx. 25 MB)." : await r.text());
+        const j = await r.json();
+        Object.assign(a, { caminho: j.caminho, estado: "pronto" });
+      } catch (erro) {
+        Object.assign(a, { estado: "erro", erro: String(erro.message || erro) });
+        el("aviso").textContent = `Não foi possível anexar ${f.name}: ${a.erro}`;
+      }
+      desenharAnexos();
+    }
+    texto.focus();
+  }
+  el("clipe").addEventListener("click", () => el("arquivo").click());
+  el("arquivo").addEventListener("change", e => { anexar([...e.target.files]); e.target.value = ""; });
+  let profundidade = 0;
+  addEventListener("dragenter", e => { if ([...e.dataTransfer.types].includes("Files")) { profundidade++; document.body.classList.add("arrastando"); } });
+  addEventListener("dragleave", () => { if (--profundidade <= 0) { profundidade = 0; document.body.classList.remove("arrastando"); } });
+  addEventListener("dragover", e => e.preventDefault());
+  addEventListener("drop", e => {
+    e.preventDefault(); profundidade = 0; document.body.classList.remove("arrastando");
+    if (e.dataTransfer.files.length) anexar([...e.dataTransfer.files]);
+  });
+
   el("form").addEventListener("submit", e => {
     e.preventDefault();
     const t = texto.value.trim();
-    if (!t || estado === "offline") return;
+    const prontos = anexos.filter(a => a.estado === "pronto");
+    if ((!t && !prontos.length) || estado === "offline") return;
+    if (anexos.some(a => a.estado === "enviando")) { el("aviso").textContent = "Espere o anexo terminar de enviar."; return; }
     if (estado !== "ocioso") enviar({ tipo: "parar" });
-    enviar({ tipo: "pergunta", texto: t });
+    if (prontos.length) {
+      enviar({ tipo: "pergunta", texto: t, anexos: prontos.map(a => a.caminho), projeto: el("anexo-projeto").value });
+      anexos = []; desenharAnexos();
+    } else {
+      enviar({ tipo: "pergunta", texto: t });
+    }
     texto.value = ""; ajustarAltura();
   });
   texto.addEventListener("keydown", e => {
@@ -670,6 +869,91 @@
   el("btn-uso").addEventListener("click", () => alternarPainel("painel-uso"));
   el("fechar-uso").addEventListener("click", () => alternarPainel("painel-uso", false));
   el("btn-quadro").addEventListener("click", () => alternarPainel("painel-quadro"));
+
+  // ---------- mosaico de notícias ----------
+  let noticias = { categorias: [], itens: [] }, filtro = "", noticiaZoom = null, resumindo = null;
+  const mosaicoAberto = () => el("mosaico").classList.contains("aberto");
+  function abrirMosaico(aberto) {
+    el("mosaico").classList.toggle("aberto", aberto);
+    el("mosaico").setAttribute("aria-hidden", String(!aberto));
+    if (!aberto) fecharZoom();
+  }
+  function haQuanto(iso) {
+    if (!iso) return "";
+    const min = Math.round((Date.now() - new Date(iso)) / 60000);
+    if (min < 1) return "agora";
+    if (min < 60) return `há ${min} min`;
+    if (min < 24 * 60) return `há ${Math.round(min / 60)} h`;
+    return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  }
+  function desenharMosaico() {
+    const filtros = el("filtros");
+    filtros.innerHTML = "";
+    ["", ...noticias.categorias].forEach(c => {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = c || "Todas";
+      b.setAttribute("aria-pressed", String(filtro === c));
+      b.addEventListener("click", () => { filtro = c; desenharMosaico(); });
+      filtros.appendChild(b);
+    });
+    el("noticias-quando").textContent = noticias.atualizado
+      ? "atualizado " + new Date(noticias.atualizado * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
+    const corpo = el("mosaico-corpo");
+    corpo.innerHTML = "";
+    if (!noticias.itens.length) {
+      corpo.innerHTML = `<p class="mosaico-vazio">${noticias.carregando ? "Buscando as notícias…" : "Nenhuma notícia por enquanto. Toque em atualizar ou confira as fontes em [noticias] no config."}</p>`;
+      return;
+    }
+    noticias.categorias.filter(c => !filtro || c === filtro).forEach(c => {
+      const sec = document.createElement("section");
+      sec.innerHTML = `<h3>${escQ(c)}</h3><div class="grade-noticias"></div>`;
+      const grade = sec.lastChild;
+      const daCategoria = noticias.itens.filter(n => n.categoria === c);
+      daCategoria.forEach((n, i) => {
+        const b = document.createElement("button");
+        // destaque: 2x2 quando há notícias para preencher a segunda linha; senão, só mais largo
+        b.type = "button"; b.className = "noticia" + (i === 0 ? (daCategoria.length >= 5 ? " grande" : " larga") : "");
+        b.innerHTML = `${n.imagem ? `<img alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}<div class="info"><span class="meta"></span><b></b></div>`;
+        if (n.imagem) { const img = b.querySelector("img"); img.src = n.imagem; img.onerror = () => img.remove(); }
+        b.querySelector(".meta").textContent = [n.fonte, haQuanto(n.publicada)].filter(Boolean).join(" · ");
+        b.querySelector("b").textContent = n.titulo;
+        b.addEventListener("click", () => abrirZoom(n));
+        grade.appendChild(b);
+      });
+      corpo.appendChild(sec);
+    });
+  }
+  function abrirZoom(n) {
+    noticiaZoom = n;
+    const img = el("zoom-img");
+    img.hidden = !n.imagem; if (n.imagem) { img.src = n.imagem; img.referrerPolicy = "no-referrer"; }
+    el("zoom-meta").textContent = [n.categoria, n.fonte, haQuanto(n.publicada)].filter(Boolean).join(" · ");
+    el("zoom-titulo").textContent = n.titulo;
+    el("zoom-desc").textContent = n.resumo || "";
+    el("zoom-desc").hidden = !n.resumo;
+    el("zoom-resumo").hidden = true; el("zoom-resumo").textContent = "";
+    el("zoom-resumir").disabled = false;
+    el("zoom").hidden = false;
+    el("zoom-resumir").focus();
+  }
+  function fecharZoom() { el("zoom").hidden = true; noticiaZoom = null; resumindo = null; }
+  el("btn-noticias").addEventListener("click", () => {
+    abrirMosaico(true);
+    if (!noticias.itens.length) { noticias.carregando = true; desenharMosaico(); }
+    enviar({ tipo: "noticias" });
+  });
+  el("noticias-atualizar").addEventListener("click", () => enviar({ tipo: "noticias", forcar: true }));
+  el("noticias-fechar").addEventListener("click", () => abrirMosaico(false));
+  el("zoom-fechar").addEventListener("click", fecharZoom);
+  el("zoom").addEventListener("click", e => { if (e.target === el("zoom")) fecharZoom(); });
+  el("zoom-abrir").addEventListener("click", () => noticiaZoom && enviar({ tipo: "noticias_abrir", id: noticiaZoom.id }));
+  el("zoom-resumir").addEventListener("click", () => {
+    if (!noticiaZoom) return;
+    resumindo = noticiaZoom.id;
+    el("zoom-resumo").hidden = false; el("zoom-resumo").textContent = "Resumindo…";
+    el("zoom-resumir").disabled = true;
+    enviar({ tipo: "noticias_resumir", id: noticiaZoom.id });
+  });
   el("fechar-quadro").addEventListener("click", () => alternarPainel("painel-quadro", false));
 
   // ---------- quadro ----------
@@ -713,8 +997,11 @@
     });
   }
   function preencherProjetos(nomes) {
-    const sel = el("quadro-projeto");
-    sel.innerHTML = '<option value="">Sem projeto</option>' + (nomes || []).map(n => `<option>${escQ(n)}</option>`).join("");
+    const opcoes = '<option value="">Sem projeto</option>' + (nomes || []).map(n => `<option>${escQ(n)}</option>`).join("");
+    for (const id of ["quadro-projeto", "anexo-projeto"]) {
+      const sel = el(id), atual = sel.value;
+      sel.innerHTML = opcoes; sel.value = atual;
+    }
   }
   el("quadro-novo").addEventListener("submit", e => {
     e.preventDefault();
@@ -831,8 +1118,8 @@
     el("aviso").textContent = "";
     const r = el("resposta");
     r.classList.add("vazia"); r.classList.remove("gerando");
-    r.textContent = ev.retomada ? "Conversa retomada de onde parou. Pergunte alguma coisa."
-                                : "Pergunte alguma coisa por texto ou pelo microfone.";
+    const chamar = ev.ativacao === "palavra" ? `Diga “${ev.nome || "Vox"}” ou digite uma pergunta.` : "Pergunte alguma coisa por texto ou pelo microfone.";
+    r.textContent = ev.retomada ? `Conversa retomada de onde parou. ${chamar}` : chamar;
     const contas = (ev.contas || []).filter(c => c.conectada);
     el("btn-bom-dia").hidden = !contas.length && !ev.cerebro;
     el("nota-contas").textContent = contas.length
@@ -970,7 +1257,9 @@
 
   document.addEventListener("keydown", e => {
     if (e.key === "Escape") {
-      if (painelAberto()) Object.keys(PAINEIS).forEach(id => alternarPainel(id, false));
+      if (!el("zoom").hidden) fecharZoom();
+      else if (mosaicoAberto()) abrirMosaico(false);
+      else if (painelAberto()) Object.keys(PAINEIS).forEach(id => alternarPainel(id, false));
       else if (pendentes.length) responderPermissao(false, false);
       else enviar({ tipo: "parar" });
     }

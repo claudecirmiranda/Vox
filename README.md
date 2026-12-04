@@ -4,7 +4,7 @@
 
 Um assistente pessoal por voz, inspirado no [OpenJarvis](https://openjarvis.stanford.edu), em que o raciocínio fica com o **Claude Code**, autenticado no plano Claude que você já assina, e a escuta e a fala rodam **localmente**.
 
-> Status: **v0.8: voz, interface com orbe, memória, agenda e e-mail (Google e Microsoft), cérebro de projetos importado do Claude, entregas com pré-visualização, skills e permissões configuráveis.** Wake word e barge-in por voz entram nas próximas fases (veja o roadmap).
+> Status: **v0.9: voz, interface com orbe, memória, agenda e e-mail (Google e Microsoft), cérebro de projetos importado do Claude, entregas com pré-visualização, skills e permissões configuráveis.** Wake word e barge-in por voz entram nas próximas fases (veja o roadmap).
 
 ## Como funciona
 
@@ -132,9 +132,25 @@ Isso cria `workspace/cerebro/`, organizado por área e projeto. Cada projeto tem
 
 A exportação traz o texto das conversas, os anexos com texto extraído e o código dentro das mensagens. No formato novo (vários zips), deixe o `frames-000.zip` e o `projects-000.zip` na mesma pasta do `conversations-000.zip`: o importador traz também a versão final de cada artefato (páginas HTML e documentos) para `arquivos/artefatos/` do projeto, e as instruções e documentos dos Projetos do claude.ai para `arquivos/projeto-claude/`. Artefato que não dá para ligar a uma conversa vai para `sem-projeto/arquivos/artefatos/`.
 
-Depois, peça ao Vox, por exemplo: "o que está parado?", "retome o projeto Atlas" ou "onde falamos de Terraform?". O botão **Resumo do dia** também lembra os projetos parados há mais tempo.
+Depois, peça ao Vox, por exemplo: "crie o projeto X na área Trabalho · Cliente", "liga o chat Y ao projeto X", "o que está parado?", "retome o projeto Atlas" ou "onde falamos de Terraform?". O botão **Resumo do dia** também lembra os projetos parados há mais tempo.
 
 > `workspace/cerebro/trabalho/` tem dados de clientes. A pasta fica fora do Git; não publique esse conteúdo e, de preferência, mantenha-a em um disco criptografado (BitLocker).
+
+## Chamar pelo nome e interromper
+
+Com `modo = "palavra"` em `[ativacao]` (no `config.local.toml`), o microfone fica aberto e o Vox atende quando você diz o nome dele:
+
+- "Vox, que horas são?": responde direto.
+- "Vox." sozinho: o orbe fica em modo de escuta por alguns segundos, esperando o comando.
+- "Vox!" enquanto ele fala: interrompe e escuta (barge-in). Com fone de ouvido, `interromper = "voz"` deixa interromper com qualquer fala.
+
+O nome é reconhecido no computador por um Whisper pequeno (`tiny`); só o comando vai ao Claude. Para ver o que ele entende da sua voz e ajustar as `palavras` aceitas, rode `python -m vox --testar-ativacao`. O botão do microfone continua funcionando: com a escuta ligada, ele faz a próxima fala virar comando sem precisar dizer o nome.
+
+## Mosaico de notícias
+
+Diga "Vox, notícias do dia" (ou de um tema: "notícias de economia") ou clique no ícone de jornal no topo. Abre por cima do Vox um mosaico com as manchetes por categoria, com imagem, fonte e horário. Clique numa notícia para ampliar: **Resumir com o Vox** faz um resumo curto, com as palavras dele, e **Abrir no navegador** leva à matéria completa.
+
+As notícias vêm de feeds RSS baixados no seu computador e guardados por 20 minutos. Abrir e navegar no mosaico não gasta o plano; só o resumo passa pelo Claude. As fontes padrão são g1, ge, Agência Brasil e BBC News Brasil. Para trocar, liste as suas em `[[noticias.fontes]]` no `config.local.toml` (veja o exemplo no `config.toml`).
 
 ## Quadro de tarefas
 
@@ -145,6 +161,10 @@ Um kanban dentro do Vox, com as colunas A fazer, Fazendo, Aguardando e Feito, pa
 - O **Resumo do dia** cita as tarefas vencidas e as que vencem na semana.
 
 Fica em `workspace/cerebro/quadro.json`, com uma cópia legível em `QUADRO.md`. Como tudo o que o Vox lê passa pelo Claude, registre só planejamento, nunca conteúdo confidencial de clientes.
+
+## Enviar arquivos
+
+Clique no clipe ao lado da caixa de texto ou arraste arquivos para a janela, escolha o projeto e escreva o pedido ("faça um racional desta transcrição"). O arquivo vai para `arquivos/recebidos/` do projeto (ou `workspace/recebidos/`, sem projeto) e o Vox o lê antes de responder. De Word (.docx) e legendas (.vtt, .srt) ele extrai o texto automaticamente; PDF, imagens, Markdown e texto ele lê como estão. Limite de 25 MB por arquivo. Os anexos nunca são alterados: o que o Vox produz a partir deles vira entrega na pasta do projeto.
 
 ## Entregas e skills
 
@@ -187,7 +207,11 @@ workspace/CLAUDE.md   # persona do assistente
 - [x] **Fase 3 (parcial):** interface gráfica (pywebview) em tela cheia, com orbe que reage à voz
 - [x] **Fase 4:** agenda e e-mail (Google e Microsoft) e rotina de resumo do dia
 - [x] **Fase 5 (antecipada na v0.4):** memória de longo prazo, continuidade e monitor de uso do plano
-- [ ] **Próximos:** wake word e barge-in, abstração de provedores (Claude e modelos locais)
+- [ ] **Próximos:** abstração de provedores e roteador local (Ollama), abstração de provedores (Claude e modelos locais)
+- [x] **v0.9.4:** mosaico de notícias com resumo pelo Vox
+- [x] **v0.9.3:** enviar arquivos pela interface (clipe ou arrastar), direto para a pasta do projeto
+- [x] **v0.9.2:** criar projetos e ligar conversas pelo Vox
+- [x] **v0.9:** chamar pelo nome (wake word) e interromper o Vox falando (barge-in)
 - [x] **v0.8.3:** CI no GitHub (testes em Windows e Linux, licenças, segredos)
 - [x] **v0.8.2:** importação de artefatos e Projetos do claude.ai
 - [x] **v0.8.1:** quadro de tarefas (kanban) no cérebro

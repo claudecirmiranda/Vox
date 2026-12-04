@@ -1,7 +1,7 @@
 """Servidor local da interface: entrega a página e troca eventos por WebSocket.
 
 Comandos aceitos do navegador:
-    {"tipo": "pergunta", "texto": str}
+    {"tipo": "pergunta", "texto": str, "anexos"?: [caminho], "projeto"?: str}
     {"tipo": "ouvir"}
     {"tipo": "parar"}
     {"tipo": "permissao_resposta", "id": str, "permitir": bool, "sempre": bool}
@@ -11,6 +11,7 @@ Comandos aceitos do navegador:
     {"tipo": "abrir_entrega", "caminho": str}   # abre no programa padrão do sistema
     {"tipo": "quadro_adicionar", "titulo", "projeto"?, "prazo"?, "coluna"?}
     {"tipo": "quadro_mover", "id", "coluna"}  /  {"tipo": "quadro_remover", "id"}
+    {"tipo": "noticias", "forcar"?}  /  {"tipo": "noticias_resumir", "id"}  /  {"tipo": "noticias_abrir", "id"}
 
 GET /entrega/<caminho>?t=<token> serve um arquivo do workspace para a pré-visualização.
 
@@ -47,10 +48,11 @@ class ServidorGui:
         self.ultimos: dict[str, dict[str, Any]] = {}  # último "sessao" e "uso"
         self.pendentes: dict[str, dict[str, Any]] = {}  # permissões aguardando resposta
         self.assistente = Assistente(cfg, self.emitir, usar_voz=usar_voz, usar_mic=usar_mic)
-        self.app = web.Application(middlewares=[self._so_host_local])
+        self.app = web.Application(middlewares=[self._so_host_local], client_max_size=26 * 1024 * 1024)
         self.app.router.add_get("/", self._pagina)
         self.app.router.add_get("/ws", self._ws)
         self.app.router.add_get("/entrega/{caminho:.+}", self._entrega)
+        self.app.router.add_post("/anexo", self._anexo)
         self.token = secrets.token_urlsafe(16)
         self._runner: web.AppRunner | None = None
         self._tarefas: set[asyncio.Task] = set()
@@ -97,6 +99,27 @@ class ServidorGui:
         html = PAGINA.read_text(encoding="utf-8").replace("{{NOME}}", self.cfg.nome).replace("{{TOKEN}}", self.token)
         return web.Response(text=html, content_type="text/html")
 
+    async def _anexo(self, req: web.Request) -> web.Response:
+        """POST /anexo?t=<token>, multipart com o campo "arquivo": guarda em workspace/recebidos/."""
+        if not secrets.compare_digest(req.query.get("t", ""), self.token):
+            raise web.HTTPForbidden()
+        from ..anexos import LIMITE_BYTES
+
+        leitor = await req.multipart()
+        campo = await leitor.next()
+        if campo is None or campo.name != "arquivo":
+            raise web.HTTPBadRequest(text="Envie o campo 'arquivo'.")
+        dados = bytearray()
+        while pedaco := await campo.read_chunk(256 * 1024):
+            dados.extend(pedaco)
+            if len(dados) > LIMITE_BYTES:
+                raise web.HTTPRequestEntityTooLarge(max_size=LIMITE_BYTES, actual_size=len(dados))
+        try:
+            rel = self.assistente.anexos.receber(campo.filename or "arquivo", bytes(dados))
+        except ValueError as erro:
+            raise web.HTTPBadRequest(text=str(erro))
+        return web.json_response({"caminho": rel, "nome": rel.rsplit("/", 1)[-1], "tamanho": len(dados)})
+
     async def _entrega(self, req: web.Request) -> web.StreamResponse:
         if not secrets.compare_digest(req.query.get("t", ""), self.token):
             raise web.HTTPForbidden()
@@ -140,7 +163,12 @@ class ServidorGui:
     def _comando(self, cmd: dict[str, Any]) -> None:
         tipo = cmd.get("tipo")
         if tipo == "pergunta":
-            coro = self.assistente.perguntar(str(cmd.get("texto", "")))
+            anexos = [str(a) for a in cmd.get("anexos") or []]
+            if anexos:
+                coro = self.assistente.perguntar_com_anexos(str(cmd.get("texto", "")), anexos,
+                                                            str(cmd.get("projeto", "")))
+            else:
+                coro = self.assistente.perguntar(str(cmd.get("texto", "")))
         elif tipo == "ouvir":
             coro = self.assistente.ouvir()
         elif tipo == "parar":
@@ -155,6 +183,13 @@ class ServidorGui:
             return
         elif tipo == "uso":
             self.assistente.emitir_uso()
+            return
+        elif tipo == "noticias":
+            coro = self.assistente.mostrar_noticias(bool(cmd.get("forcar")))
+        elif tipo == "noticias_resumir":
+            coro = self.assistente.resumir_noticia(str(cmd.get("id", "")))
+        elif tipo == "noticias_abrir":
+            self.assistente.abrir_noticia(str(cmd.get("id", "")))
             return
         elif tipo in ("quadro_adicionar", "quadro_mover", "quadro_remover"):
             quadro = self.assistente.cerebro.quadro

@@ -60,8 +60,11 @@ fuso = "America/Sao_Paulo"
 google_credenciais = "dados/google-oauth.json"
 # ID do aplicativo (client id) registrado no Microsoft Entra
 microsoft_client_id = "f5580d8f-066d-42fd-ae46-edc5f7624e26"
+
+
 # Conta corporativa (Microsoft 365), somente leitura: ID do app "Vox Trabalho"
 trabalho_client_id = "aa15a2e1-ba89-4940-9534-227142eb8033"
+
 # "organizations" aceita qualquer empresa; pode ser o ID do diretório da empresa
 trabalho_locatario = "organizations"
 
@@ -82,3 +85,26 @@ pasta = "workspace/cerebro"
 #
 # Seus ajustes pessoais ficam melhor em config.local.toml (fora do Git): ele é lido
 # por cima deste arquivo, seção por seção.
+
+[ativacao]
+# "botao": clique no microfone para falar. "palavra": o microfone fica aberto e o Vox
+# atende quando você diz o nome dele ("Vox, que horas são?"). Nada sai do computador
+# para reconhecer o nome; só o comando vai ao Claude.
+modo = "palavra"
+palavras = ["vox", "voks", "vocs", "vós", "voz"]
+modelo = "tiny"          # Whisper pequeno, só para reconhecer o nome
+# Interromper o Vox enquanto ele fala: "palavra" (diga "Vox"), "voz" (qualquer fala,
+# só com fone de ouvido) ou "nao"
+interromper = "palavra"
+espera_comando_s = 8
+
+[noticias]
+# Mosaico de notícias (botão de jornal no topo, ou "Vox, notícias do dia").
+# Sem [[noticias.fontes]], usa os feeds padrão (g1, ge, Agência Brasil, BBC News Brasil).
+# Para trocar, liste os seus no config.local.toml, cada um com nome, categoria e url:
+# [[noticias.fontes]]
+# nome = "Agência Brasil"
+# categoria = "Brasil"
+# url = "https://agenciabrasil.ebc.com.br/rss/ultimasnoticias/feed.xml"
+por_categoria = 8
+validade_min = 20

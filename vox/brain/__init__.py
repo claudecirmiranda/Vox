@@ -76,13 +76,17 @@ class Cerebro:
     pasta: Path
     projetos: list[Projeto] = field(default_factory=list)
     chats: dict[str, str] = field(default_factory=dict)   # uuid do chat -> nome do projeto
+    ao_mudar: Any = None                                  # chamado depois de salvar (a interface atualiza)
 
     # ---------- carregar e salvar ----------
     @classmethod
-    def abrir(cls, pasta: Path) -> "Cerebro":
+    def abrir(cls, pasta: Path, usar_mapa: bool = False) -> "Cerebro":
+        """Abre o cérebro. `usar_mapa` (só na importação): sem projetos.json, parte do mapa pessoal."""
         arquivo = pasta / "projetos.json"
         if arquivo.exists():
             dados = json.loads(arquivo.read_text(encoding="utf-8"))
+        elif not usar_mapa:
+            dados = {}
         else:
             # mapa pessoal de projetos (fora do Git); sem ele, o cérebro começa vazio
             mapa = Path(__file__).with_name("mapa_inicial.json")
@@ -105,6 +109,8 @@ class Cerebro:
         guia = self.pasta / "CLAUDE.md"
         if not guia.exists():
             guia.write_text(GUIA, encoding="utf-8")
+        if self.ao_mudar:
+            self.ao_mudar()
 
     # ---------- consulta ----------
     def projeto(self, nome: str) -> Projeto | None:
@@ -150,6 +156,66 @@ class Cerebro:
         return achados
 
     # ---------- alteração ----------
+    def areas(self) -> list[str]:
+        """Áreas em uso nos projetos + as padrão, sem repetir."""
+        vistas = list(dict.fromkeys(p.area for p in self.projetos))
+        return vistas + [a for a in PASTAS_AREA if a not in vistas and not any(v.startswith(a) for v in vistas)]
+
+    def resolver_area(self, area: str) -> str:
+        alvo = slug(area)
+        opcoes = self.areas()
+        exatas = [a for a in opcoes if slug(a) == alvo]
+        parciais = exatas or [a for a in opcoes if alvo and all(t in slug(a) for t in alvo.split("-"))]
+        if len(parciais) >= 1 and len({pasta_da_area(a) for a in parciais}) == 1:
+            return parciais[0]
+        raise ValueError(f"Área {area!r} não reconhecida. Use uma destas: {', '.join(opcoes)}.")
+
+    def criar(self, nome: str, area: str, status: str = "Em andamento", proximo_passo: str = "",
+              contexto: str = "") -> Projeto:
+        nome = nome.strip()
+        if not nome:
+            raise ValueError("O projeto precisa de um nome.")
+        if any(slug(p.nome) == slug(nome) for p in self.projetos):
+            raise ValueError(f"Já existe um projeto chamado {nome!r}.")
+        certo = next((s for s in STATUS if slug(s) == slug(status)), None)
+        if not certo:
+            raise ValueError(f"Status inválido: {status!r}. Use: {', '.join(STATUS[:4])}.")
+        p = Projeto(nome, self.resolver_area(area), certo, proximo_passo.strip(), contexto.strip(),
+                    atualizado_em=date.today().isoformat())
+        self.projetos.append(p)
+        self.salvar()
+        return p
+
+    def mover_chat(self, chat: str, projeto: str) -> tuple[Path, Projeto]:
+        """Liga um chat de sem-projeto/ (ou de outro projeto) a um projeto e move o arquivo."""
+        p = self.projeto(projeto)
+        if not p:
+            raise ValueError(f"Projeto não encontrado: {projeto!r}.")
+        alvo = slug(chat)
+        candidatos = [c for c in self.pasta.rglob("chats/*.md") if alvo and alvo in slug(c.stem)]
+        if len(candidatos) != 1:
+            if not candidatos:
+                raise ValueError(f"Nenhum chat combina com {chat!r}.")
+            raise ValueError("Mais de um chat combina: " + "; ".join(c.stem for c in candidatos[:6]))
+        origem = candidatos[0]
+        destino = self.pasta / p.pasta_relativa / "chats" / origem.name
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        texto = origem.read_text(encoding="utf-8")
+        m = re.search(r"claude\.ai/chat/([0-9a-f-]{36})", texto)
+        if m:
+            self.chats[m.group(1)] = p.nome      # a próxima importação já põe o chat no lugar certo
+        texto = re.sub(r"^- Projeto: .*$", f"- Projeto: {p.nome}", texto, count=1, flags=re.M)
+        destino.write_text(texto, encoding="utf-8")
+        if origem != destino:
+            origem.unlink()
+        u = ultima_mensagem(destino)
+        if len(u) >= 10:
+            iso = f"{u[6:10]}-{u[3:5]}-{u[0:2]}"
+            p.ultima_atividade = max(p.ultima_atividade or "", iso)
+        p.chats = len(list((self.pasta / p.pasta_relativa / "chats").glob("*.md")))
+        self.salvar()
+        return destino, p
+
     def atualizar(self, nome: str, status: str = "", proximo_passo: str = "", nota: str = "") -> Projeto:
         p = self.projeto(nome)
         if not p:

@@ -50,6 +50,35 @@ class MicCfg:
 
 
 @dataclass
+class AtivacaoCfg:
+    # "botao": fala só quando você clica no microfone. "palavra": o microfone fica
+    # aberto e o Vox atende quando você diz o nome dele ("Vox, que horas são?").
+    modo: str = "botao"
+    palavras: list[str] = field(default_factory=lambda: ["vox", "voks", "vocs", "vós"])
+    # Modelo pequeno, só para reconhecer o nome (o comando usa o modelo de [stt]).
+    modelo: str = "tiny"
+    # Interromper o Vox enquanto ele fala: "palavra" (dizer "Vox"), "voz" (qualquer
+    # fala; só com fone de ouvido, senão ele se interrompe sozinho) ou "nao".
+    interromper: str = "palavra"
+    # Depois de "Vox" sozinho, quanto tempo esperar o comando.
+    espera_comando_s: float = 8.0
+
+
+def _fontes_padrao() -> list[dict[str, str]]:
+    from .noticias import FONTES_PADRAO
+
+    return [dict(f) for f in FONTES_PADRAO]
+
+
+@dataclass
+class NoticiasCfg:
+    # Feeds RSS/Atom: [[noticias.fontes]] com nome, categoria e url. Sem nenhum, usa os padrão.
+    fontes: list[dict[str, str]] = field(default_factory=_fontes_padrao)
+    por_categoria: int = 8
+    validade_min: int = 20      # reaproveita o que já baixou por esse tempo
+
+
+@dataclass
 class TtsCfg:
     voz: str = "vozes/pt_BR-faber-medium.onnx"
     velocidade: float = 1.0
@@ -89,6 +118,8 @@ class Config:
     memoria: MemoriaCfg = field(default_factory=MemoriaCfg)
     contas: ContasCfg = field(default_factory=ContasCfg)
     cerebro: CerebroCfg = field(default_factory=CerebroCfg)
+    ativacao: AtivacaoCfg = field(default_factory=AtivacaoCfg)
+    noticias: NoticiasCfg = field(default_factory=NoticiasCfg)
     # [permissoes]: ferramenta -> "sempre" | "perguntar" | "nunca" (veja vox/registro.py)
     permissoes: dict[str, str] = field(default_factory=dict)
     raiz: Path = field(default_factory=Path.cwd)
@@ -130,6 +161,8 @@ def carregar(caminho: str | Path = "config.toml") -> Config:
         memoria=MemoriaCfg(**dados.get("memoria", {})),
         contas=ContasCfg(**dados.get("contas", {})),
         cerebro=CerebroCfg(**dados.get("cerebro", {})),
+        ativacao=AtivacaoCfg(**dados.get("ativacao", {})),
+        noticias=NoticiasCfg(**{k: v for k, v in dados.get("noticias", {}).items() if v or k != "fontes"}),
         permissoes={str(k): str(v) for k, v in dados.get("permissoes", {}).items()},
         raiz=caminho.parent,
     )

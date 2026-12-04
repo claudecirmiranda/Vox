@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import collections
 import queue
+import threading
 
 import numpy as np
 
@@ -78,14 +79,22 @@ class Transcritor:
             print(f"[vox] GPU indisponível ({str(erro).splitlines()[0]}). Usando CPU.")
             self.modelo = self._carregar("cpu", "int8")
 
-    def _transcrever_float(self, audio: np.ndarray) -> str:
+    def _transcrever_float(self, audio: np.ndarray, dica: str | None = None, so_fala: bool = False) -> str:
         segmentos, _ = self.modelo.transcribe(
-            audio, language=self.idioma, beam_size=1, vad_filter=False
+            audio, language=self.idioma, beam_size=1, vad_filter=False, initial_prompt=dica
         )
-        return " ".join(s.text.strip() for s in segmentos).strip()
+        partes = []
+        for s in segmentos:
+            # Com uma dica, o Whisper às vezes "ouve" a dica em ruído. so_fala descarta trechos
+            # que o próprio modelo acha que não são fala, ou de que tem pouca certeza.
+            if so_fala and (getattr(s, "no_speech_prob", 0) > 0.6 or getattr(s, "avg_logprob", 0) < -1.0):
+                continue
+            partes.append(s.text.strip())
+        return " ".join(partes).strip()
 
-    def transcrever(self, audio_int16: np.ndarray) -> str:
-        return self._transcrever_float(audio_int16.astype(np.float32) / 32768.0)
+    def transcrever(self, audio_int16: np.ndarray, dica: str | None = None, so_fala: bool = False) -> str:
+        """`dica` orienta o Whisper (ex.: o nome do assistente, para reconhecer "Vox")."""
+        return self._transcrever_float(audio_int16.astype(np.float32) / 32768.0, dica, so_fala)
 
 
 def escolher_dispositivo(preferencia: int | str) -> int | None:
@@ -150,32 +159,51 @@ class Microfone:
                               dtype="float32", callback=_callback)
 
     def ouvir(self) -> np.ndarray:
+        """Captura uma única fala (abre e fecha o microfone)."""
+        parar = threading.Event()
+        for audio in self.segmentos(parar):
+            parar.set()
+            return audio
+        return np.zeros(0, dtype=np.int16)
+
+    def segmentos(self, parar: threading.Event, ao_iniciar_fala=None, quadros_inicio: int = 8):
+        """Mantém o microfone aberto e devolve cada fala completa (int16, 16 kHz) até `parar`.
+
+        `ao_iniciar_fala()` é chamado quando a fala já dura `quadros_inicio` quadros
+        seguidos (~240 ms): é o gancho do barge-in por voz.
+        """
         import sounddevice as sd
 
         fila: queue.Queue[bytes] = queue.Queue()
         quadros_silencio_fim = self.cfg.silencio_fim_ms // QUADRO_MS
         max_quadros = self.cfg.duracao_max_s * 1000 // QUADRO_MS
-        pre_roll: collections.deque[bytes] = collections.deque(maxlen=10)  # ~300 ms antes da fala
-        fala: list[bytes] = []
-        falando = False
-        silencio = 0
-
         with self._abrir(sd, fila):
-            while True:
-                quadro = fila.get()
-                if len(quadro) < self.amostras_quadro * 2:
-                    continue
-                eh_fala = self.vad.is_speech(quadro, self.cfg.taxa_amostragem)
-                if not falando:
-                    pre_roll.append(quadro)
-                    if eh_fala:
-                        falando = True
-                        fala.extend(pre_roll)
-                        silencio = 0
-                    continue
-                fala.append(quadro)
-                silencio = 0 if eh_fala else silencio + 1
-                if silencio >= quadros_silencio_fim or len(fala) >= max_quadros:
-                    break
-
-        return np.frombuffer(b"".join(fala), dtype=np.int16)
+            while not parar.is_set():
+                pre_roll: collections.deque[bytes] = collections.deque(maxlen=10)  # ~300 ms antes da fala
+                fala: list[bytes] = []
+                falando, silencio, seguidos, avisou = False, 0, 0, False
+                while not parar.is_set():
+                    try:
+                        quadro = fila.get(timeout=0.3)
+                    except queue.Empty:
+                        continue
+                    if len(quadro) < self.amostras_quadro * 2:
+                        continue
+                    eh_fala = self.vad.is_speech(quadro, self.cfg.taxa_amostragem)
+                    if not falando:
+                        pre_roll.append(quadro)
+                        if eh_fala:
+                            falando = True
+                            fala.extend(pre_roll)
+                            silencio, seguidos = 0, 1
+                        continue
+                    fala.append(quadro)
+                    seguidos = seguidos + 1 if eh_fala else 0
+                    if not avisou and seguidos >= quadros_inicio and ao_iniciar_fala:
+                        avisou = True
+                        ao_iniciar_fala()
+                    silencio = 0 if eh_fala else silencio + 1
+                    if silencio >= quadros_silencio_fim or len(fala) >= max_quadros:
+                        break
+                if fala and not parar.is_set():
+                    yield np.frombuffer(b"".join(fala), dtype=np.int16)

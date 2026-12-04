@@ -212,3 +212,27 @@ def test_artefatos_e_projetos_do_formato_novo(tmp_path):
     assert "Responda como arquiteto." in (projeto / "projeto-claude" / "PROJETO.md").read_text(encoding="utf-8")
     assert (projeto / "projeto-claude" / "contexto.md").read_text(encoding="utf-8") == "Contexto"
     assert "artefatos/guia-de-migracao.html" in abrir_projeto(c, "atlas")
+
+
+def test_criar_projeto_e_mover_chat(cerebro):
+    c, _, _ = cerebro
+    p = c.criar("Orion · Desempenho do n8n", "trabalho cliente", proximo_passo="Levantar a infraestrutura",
+                contexto="Alinhar próximos passos de desempenho e escalabilidade.")
+    assert p.area == "Trabalho · Cliente" and (c.pasta / p.pasta_relativa / "README.md").exists()
+    assert "Orion" in (c.pasta / "INDICE.md").read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="Já existe"):
+        c.criar("orion · desempenho do n8n", "trabalho cliente")
+    with pytest.raises(ValueError, match="não reconhecida"):
+        c.criar("Outro", "astronomia")
+    destino, _ = c.mover_chat("receita-de-pao", "orion")
+    assert destino.parent == c.pasta / p.pasta_relativa / "chats"
+    assert not (c.pasta / "sem-projeto/chats/2026-10-01-receita-de-pao.md").exists()
+    assert c.chats[UUID_C] == p.nome and "- Projeto: Orion" in destino.read_text(encoding="utf-8")
+    assert Cerebro.abrir(c.pasta).projeto("orion").chats == 1
+
+
+def test_cerebro_vazio_aceita_criar(tmp_path):
+    vazio = Cerebro.abrir(tmp_path / "novo")
+    assert vazio.projetos == []          # fora da importação, o mapa pessoal não entra
+    vazio.criar("Horta", "Pessoal · Família e hobbies")
+    assert Cerebro.abrir(tmp_path / "novo").projeto("horta").pasta_relativa == "pessoal/familia-e-hobbies/horta"

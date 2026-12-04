@@ -104,7 +104,7 @@ def _erro(e: Exception | str) -> dict[str, Any]:
 def listar(cerebro: Cerebro, status: str = "", area: str = "") -> str:
     projetos = cerebro.filtrar(status, area)
     if not projetos:
-        return "Nenhum projeto com esses filtros."
+        return "Nenhum projeto com esses filtros. Áreas disponíveis: " + ", ".join(cerebro.areas()) + "."
     linhas = [f"{len(projetos)} projeto(s):"]
     for p in projetos:
         quando = p.ultima_atividade[8:10] + "/" + p.ultima_atividade[5:7] if p.ultima_atividade else "sem data"
@@ -189,7 +189,37 @@ def criar_ferramentas(cerebro: Cerebro) -> list[Any]:
             return _erro(e)
         return _texto(f"Atualizado: {p.nome} — {p.status}. Próximo passo: {p.proximo_passo or '—'}.")
 
-    return [cerebro_listar, cerebro_projeto, cerebro_buscar, cerebro_atualizar]
+    @tool("cerebro_criar",
+          "Cria um projeto novo no cérebro. Escolha a área entre as existentes (cerebro_listar mostra as áreas "
+          "em uso); se o usuário não disser, pergunte. Nunca edite projetos.json por comando.",
+          {"type": "object", "properties": {
+              "nome": {"type": "string"},
+              "area": {"type": "string", "description": "Ex.: Trabalho · Cliente, Trabalho · Interno, soaone, Pessoal · Tecnologia."},
+              "status": {"type": "string", "enum": STATUS[:4]},
+              "proximo_passo": {"type": "string"},
+              "contexto": {"type": "string", "description": "Objetivo e contexto em 1 a 3 frases."}},
+           "required": ["nome", "area"]})
+    async def cerebro_criar(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            p = cerebro.criar(args["nome"], args["area"], args.get("status") or "Em andamento",
+                              args.get("proximo_passo", ""), args.get("contexto", ""))
+        except ValueError as e:
+            return _erro(e)
+        return _texto(f"Projeto criado: {p.nome} ({p.area}, {p.status}). Pasta: cerebro/{p.pasta_relativa}")
+
+    @tool("cerebro_mover_chat",
+          "Liga uma conversa importada a um projeto (por exemplo, tirando de sem-projeto/). "
+          "Informe um trecho do nome do arquivo do chat, como aparece em sem-projeto/README.md.",
+          {"type": "object", "properties": {"chat": {"type": "string"}, "projeto": {"type": "string"}},
+           "required": ["chat", "projeto"]})
+    async def cerebro_mover_chat(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            destino, p = cerebro.mover_chat(args["chat"], args["projeto"])
+        except ValueError as e:
+            return _erro(e)
+        return _texto(f"Chat {destino.stem} ligado ao projeto {p.nome}.")
+
+    return [cerebro_listar, cerebro_projeto, cerebro_buscar, cerebro_atualizar, cerebro_criar, cerebro_mover_chat]
 
 
 registrar(
@@ -199,6 +229,10 @@ registrar(
     Ferramenta("mcp__vox__cerebro_buscar", "leitura", lambda e: ("Buscando no cérebro", str(e.get("texto", "")))),
     Ferramenta("mcp__vox__cerebro_atualizar", "escrita", lambda e: ("Atualizando projeto", str(e.get("nome", ""))),
                padrao="sempre"),
+    Ferramenta("mcp__vox__cerebro_criar", "escrita",
+               lambda e: ("Criando projeto", f"{e.get('nome', '')} · {e.get('area', '')}"), padrao="sempre"),
+    Ferramenta("mcp__vox__cerebro_mover_chat", "escrita",
+               lambda e: ("Ligando chat ao projeto", f"{e.get('chat', '')} → {e.get('projeto', '')}"), padrao="sempre"),
 )
 registrar(
     Ferramenta("mcp__vox__quadro_listar", "leitura", lambda e: ("Consultando o quadro", str(

@@ -115,6 +115,31 @@ def gerenciar_contas(cfg, args) -> None:
         print(f"  {st['rotulo']}: {estado}")
 
 
+def testar_ativacao(cfg) -> None:
+    """Escuta e mostra o que o Whisper pequeno ouve em cada fala, e se o Vox atenderia."""
+    import threading
+
+    from .config import SttCfg
+    from .escuta import remover_palavra, tem_palavra
+    from .ouvido import Microfone, Transcritor
+
+    a = cfg.ativacao
+    rapido = Transcritor(SttCfg(modelo=a.modelo, idioma=cfg.stt.idioma, dispositivo=cfg.stt.dispositivo))
+    print(f"[vox] Fale frases com e sem \"{cfg.nome}\" (Ctrl+C para sair). Palavras aceitas: {', '.join(a.palavras)}\n")
+    parar = threading.Event()
+    try:
+        for audio in Microfone(cfg.mic).segmentos(parar):
+            texto = rapido.transcrever(audio, dica=f"{cfg.nome}.", so_fala=True)
+            if tem_palavra(texto, a.palavras):
+                resto = remover_palavra(texto, a.palavras)
+                print(f"  ATENDERIA  \"{texto}\"" + (f"  -> comando: \"{resto}\"" if resto else "  -> esperaria o comando"))
+            else:
+                print(f"  ignoraria  \"{texto}\"")
+    except KeyboardInterrupt:
+        parar.set()
+    print("\nSe o nome não for reconhecido, acrescente em [ativacao] palavras a forma que aparece acima.")
+
+
 def mostrar_permissoes(cfg) -> None:
     from . import memoria, entregas  # noqa: F401  (registram suas ferramentas)
     from .brain import ferramentas as _cerebro  # noqa: F401
@@ -138,7 +163,7 @@ def importar_claude(cfg, exportacao: str) -> None:
     from .brain.importador import importar
 
     pasta = cfg.caminho(cfg.cerebro.pasta)
-    cerebro = CerebroDeProjetos.abrir(pasta)
+    cerebro = CerebroDeProjetos.abrir(pasta, usar_mapa=True)
     novo = not cerebro.existe
     print(f"[vox] Importando {exportacao} para {pasta}…")
     try:
@@ -166,11 +191,15 @@ def run() -> None:
     p.add_argument("--desconectar", choices=["google", "microsoft", "trabalho"], help="remover a autorização de uma conta")
     p.add_argument("--contas", action="store_true", help="mostrar as contas conectadas")
     p.add_argument("--permissoes", action="store_true", help="mostrar a política de cada ferramenta")
+    p.add_argument("--testar-ativacao", action="store_true", help="testar o reconhecimento do nome (wake word)")
     p.add_argument("--importar-claude", metavar="EXPORT", help="importar a exportação do Claude (conversations-000.zip, a pasta dos zips ou o zip antigo)")
     p.add_argument("--navegador", action="store_true", help="com --gui: usar o navegador em vez da janela")
     args = p.parse_args()
     if args.importar_claude:
         importar_claude(cfgmod.carregar(args.config), args.importar_claude)
+        return
+    if args.testar_ativacao:
+        testar_ativacao(cfgmod.carregar(args.config))
         return
     if args.permissoes:
         mostrar_permissoes(cfgmod.carregar(args.config))

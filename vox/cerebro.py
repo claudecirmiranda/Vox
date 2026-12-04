@@ -73,8 +73,14 @@ class Cerebro:
         self.contas = Contas(cfg)
         self.entregas = Entregas(cfg.caminho(cfg.claude.workspace), pasta)
         pasta_cerebro = cfg.caminho(cfg.cerebro.pasta)
-        self.projetos = CerebroDeProjetos.abrir(pasta_cerebro) if (pasta_cerebro / "projetos.json").exists() else None
+        # sempre aberto: sem importação, começa vazio e o usuário cria projetos pelo Vox
+        self.projetos = CerebroDeProjetos.abrir(pasta_cerebro)
         self.quadro = Quadro.abrir(pasta_cerebro, self._nome_do_projeto)
+        from .noticias import Noticiario
+
+        n = cfg.noticias
+        self.noticias = Noticiario(n.fontes, pasta / "noticias.json", n.por_categoria, n.validade_min * 60)
+        self.ao_mostrar_noticias = None   # a interface abre o mosaico
         self._cliente: ClaudeSDKClient | None = None
         self.ultimo_custo_usd: float | None = None
         self.sessao_id: str | None = None
@@ -119,6 +125,10 @@ class Cerebro:
         if self.projetos:
             ferramentas += ferramentas_do_cerebro(self.projetos)
         ferramentas += criar_ferramentas_quadro(self.quadro)
+        from .noticias import criar_ferramentas as ferramentas_de_noticias
+
+        ferramentas += ferramentas_de_noticias(
+            self.noticias, lambda categoria: self.ao_mostrar_noticias and self.ao_mostrar_noticias(categoria))
         if self.contas.conectadas():
             ferramentas += ferramentas_de_contas(self.contas)
         self._servidor_vox_ferramentas = ferramentas
@@ -148,8 +158,9 @@ class Cerebro:
         quadro = (f"Hoje é {dias[hoje.weekday()]}, {hoje:%d/%m/%Y}. O usuário tem um quadro de tarefas "
                   f"({len(self.quadro.listar())} abertas); use as ferramentas quadro_* para criar, mover, editar "
                   "e consultar tarefas e prazos.")
-        if not self.projetos:
-            return quadro
+        if not self.projetos.projetos:
+            return ("O cérebro de projetos está vazio; crie projetos com cerebro_criar quando o usuário pedir. "
+                    + quadro)
         contagem: dict[str, int] = {}
         for p in self.projetos.projetos:
             contagem[p.status] = contagem.get(p.status, 0) + 1

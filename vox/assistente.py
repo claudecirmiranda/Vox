@@ -57,6 +57,12 @@ class Assistente:
         self.cerebro.ao_usar_ferramenta = self._ao_usar_ferramenta
         self.cerebro.entregas.ao_entregar = lambda item: self._emitir({"tipo": "entrega", "item": item})
         self.cerebro.quadro.ao_mudar = self.emitir_quadro
+        self.cerebro.projetos.ao_mudar = lambda: self._emitir(
+            {"tipo": "projetos", "nomes": [p.nome for p in self.cerebro.projetos.projetos]})
+        self.cerebro.ao_mostrar_noticias = lambda categoria="": self.emitir_noticias(abrir=True, categoria=categoria)
+        from .anexos import Anexos
+
+        self.anexos = Anexos(cfg.caminho(cfg.claude.workspace))
         self._permissoes: dict[str, asyncio.Future] = {}
         self._sempre_permitidas: set[str] = set()
         self.voz = None
@@ -66,6 +72,10 @@ class Assistente:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._interrompido = False
         self._espera_permissao = 0.0   # tempo gasto esperando o usuário confirmar
+        self.escuta = None             # escuta contínua (wake word), se [ativacao] modo = "palavra"
+        self._transcritor_rapido = None
+        self._esperando_comando = False
+        self._prazo_comando: asyncio.TimerHandle | None = None
 
     # ---------- ciclo de vida ----------
     async def iniciar(self) -> None:
@@ -81,12 +91,82 @@ class Assistente:
             self.transcritor = await asyncio.to_thread(Transcritor, self.cfg.stt)
             self.mic = Microfone(self.cfg.mic)
         await self.cerebro.iniciar()
+        if self.mic and self.cfg.ativacao.modo == "palavra":
+            await self._iniciar_escuta()
         self._emitir_sessao()
         self.emitir_uso()
         self._estado("ocioso")
 
     async def encerrar(self) -> None:
+        if self.escuta:
+            self.escuta.parar()
         await self.cerebro.encerrar()
+
+    # ---------- escuta contínua (wake word e barge-in) ----------
+    async def _iniciar_escuta(self) -> None:
+        from .config import SttCfg
+        from .escuta import Escuta
+        from .ouvido import Transcritor
+
+        a = self.cfg.ativacao
+        self._transcritor_rapido = await asyncio.to_thread(
+            Transcritor, SttCfg(modelo=a.modelo, idioma=self.cfg.stt.idioma, dispositivo=self.cfg.stt.dispositivo))
+        self.escuta = Escuta(self.mic, self._segmento_da_escuta,
+                             self._inicio_de_fala if a.interromper == "voz" else None)
+        self.escuta.iniciar()
+        print(f"[vox] Escuta contínua ligada: diga \"{self.cfg.nome}\" para chamar.")
+
+    @property
+    def ocupado(self) -> bool:
+        """Gerando ou falando uma resposta."""
+        return self._turno.locked()
+
+    def _segmento_da_escuta(self, audio) -> None:
+        """Roda na thread da escuta: reconhece o nome e decide o que fazer."""
+        from .escuta import decidir
+
+        dica = f"{self.cfg.nome}."
+        rapido = self._transcritor_rapido.transcrever(audio, dica=dica, so_fala=True) if not self._esperando_comando else ""
+        completo = lambda: self.transcritor.transcrever(audio, dica=dica)   # noqa: E731
+        decisao = decidir(rapido, completo, self.cfg.ativacao, falando=self.ocupado,
+                          esperando_comando=self._esperando_comando)
+        if decisao.acao != "ignorar" and self._loop:
+            asyncio.run_coroutine_threadsafe(self._executar(decisao), self._loop)
+
+    def _inicio_de_fala(self) -> None:
+        """Barge-in por voz (com fone): começou a falar enquanto o Vox respondia."""
+        if self.ocupado and self._loop:
+            async def interromper():
+                await self.parar()
+                self._aguardar_comando()
+            asyncio.run_coroutine_threadsafe(interromper(), self._loop)
+
+    def _aguardar_comando(self) -> None:
+        self._esperando_comando = True
+        self._estado("ouvindo")
+        if self._prazo_comando:
+            self._prazo_comando.cancel()
+        self._prazo_comando = asyncio.get_running_loop().call_later(
+            self.cfg.ativacao.espera_comando_s, self._desistir_do_comando)
+
+    def _desistir_do_comando(self) -> None:
+        if self._esperando_comando and not self.ocupado:
+            self._esperando_comando = False
+            self._estado("ocioso")
+
+    async def _executar(self, decisao) -> None:
+        if decisao.acao.startswith("interromper"):
+            await self.parar()
+            async with self._turno:      # espera a resposta interrompida terminar de sair
+                pass
+        if decisao.acao in ("esperar_comando", "interromper_e_esperar"):
+            self._aguardar_comando()
+            return
+        if decisao.acao in ("comando", "interromper_e_comando"):
+            self._esperando_comando = False
+            if self._prazo_comando:
+                self._prazo_comando.cancel()
+            await self.perguntar(decisao.comando)
 
     # ---------- comandos ----------
     async def perguntar(self, texto: str, exibir: str | None = None) -> None:
@@ -99,12 +179,31 @@ class Assistente:
             self._emitir({"tipo": "usuario", "texto": exibir or texto})
             await self._responder(texto)
 
+    async def perguntar_com_anexos(self, texto: str, anexos: list[str], projeto: str = "") -> None:
+        from .anexos import mensagem_com_anexos
+
+        pasta, nome_projeto = None, ""
+        if projeto:
+            p = self.cerebro.projetos.projeto(projeto)
+            if not p:
+                self._emitir({"tipo": "aviso", "texto": f"Projeto não encontrado: {projeto}"})
+                return
+            pasta, nome_projeto = self.cerebro.projetos.pasta / p.pasta_relativa, p.nome
+        try:
+            prontos = await asyncio.to_thread(self.anexos.preparar, anexos, pasta)
+        except (ValueError, OSError) as erro:
+            self._emitir({"tipo": "aviso", "texto": f"Não foi possível usar o anexo: {erro}"})
+            return
+        nomes = ", ".join(a["arquivo"].rsplit("/", 1)[-1] for a in prontos)
+        exibir = (texto.strip() + "\n" if texto.strip() else "") + f"📎 {nomes}" + (f" · {nome_projeto}" if nome_projeto else "")
+        await self.perguntar(mensagem_com_anexos(texto, prontos, nome_projeto), exibir=exibir)
+
     async def rotina(self, nome: str) -> None:
         if nome not in ROTINAS:
             self._emitir({"tipo": "aviso", "texto": f"Rotina desconhecida: {nome}"})
             return
         tem_contas = bool(self.cerebro.contas.conectadas())
-        tem_cerebro = self.cerebro.projetos is not None or bool(self.cerebro.quadro.listar())
+        tem_cerebro = bool(self.cerebro.projetos.projetos) or bool(self.cerebro.quadro.listar())
         if nome == "bom_dia" and not (tem_contas or tem_cerebro):
             self._emitir({"tipo": "aviso", "texto": "Conecte uma conta Google ou Microsoft para o resumo do dia. "
                                                      "Veja CONTAS.md."})
@@ -124,6 +223,12 @@ class Assistente:
     async def ouvir(self) -> None:
         if not self.mic:
             self._emitir({"tipo": "aviso", "texto": "O microfone está desligado nesta sessão."})
+            return
+        if self.escuta and self.escuta.ativa:
+            # o microfone já está aberto: a próxima fala vira comando, sem precisar dizer o nome
+            if self.ocupado:
+                await self.parar()
+            self._aguardar_comando()
             return
         async with self._turno:
             self._interrompido = False
@@ -168,6 +273,33 @@ class Assistente:
         fut = self._permissoes.get(id_)
         if fut and not fut.done():
             fut.set_result((permitir, "" if permitir else "O usuário negou esta ação.", sempre))
+
+    def emitir_noticias(self, abrir: bool = False, categoria: str = "") -> None:
+        self._emitir({"tipo": "noticias", "abrir": abrir, "categoria": categoria,
+                      **self.cerebro.noticias.para_painel()})
+
+    async def mostrar_noticias(self, forcar: bool = False) -> None:
+        """Abre o mosaico sem passar pelo Claude (não gasta o plano)."""
+        self._emitir({"tipo": "noticias_carregando"})
+        await self.cerebro.noticias.atualizar(forcar)
+        self.emitir_noticias(abrir=True)
+
+    async def resumir_noticia(self, id_: str) -> None:
+        n = self.cerebro.noticias.item(id_)
+        if not n:
+            self._emitir({"tipo": "aviso", "texto": "Notícia não encontrada; atualize o mosaico."})
+            return
+        await self.perguntar(
+            f"Use noticias_ler com o id {n.id} e me dê um resumo falado da notícia \"{n.titulo}\" ({n.fonte}): "
+            "3 a 5 frases, com suas palavras, e por que importa. Não leia o texto original.",
+            exibir=f"Resumir: {n.titulo}")
+
+    def abrir_noticia(self, id_: str) -> None:
+        import webbrowser
+
+        n = self.cerebro.noticias.item(id_)
+        if n and n.link.startswith(("http://", "https://")):   # só links que vieram dos feeds
+            webbrowser.open(n.link)
 
     def emitir_quadro(self) -> None:
         self._emitir({"tipo": "quadro", **self.cerebro.quadro.para_painel()})
@@ -218,6 +350,8 @@ class Assistente:
             "historico": [list(f) for f in self.cerebro.historico()],
             "memoria": len(self.cerebro.memoria.fatos()),
             "contas": self.cerebro.contas.status(),
+            "ativacao": self.cfg.ativacao.modo if self.escuta else "botao",
+            "nome": self.cfg.nome,
             "cerebro": (len(self.cerebro.projetos.projetos) if self.cerebro.projetos else 0) or len(self.cerebro.quadro.listar()),
         })
 
