@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from typing import Any
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -79,6 +80,24 @@ class NoticiasCfg:
 
 
 @dataclass
+class LocalCfg:
+    # Modelo local (Ollama). Escolha com: python -m vox --testar-local
+    host: str = "http://localhost:11434"
+    modelo: str = "qwen2.5:3b"
+    modelo_automacoes: str = ""     # vazio = o mesmo; automações toleram um modelo maior e mais lento
+    timeout_s: float = 180.0
+
+
+@dataclass
+class AutomacoesCfg:
+    rotina_manha: str = "08:00"     # "" desliga
+    dias: list[str] = field(default_factory=lambda: ["seg", "ter", "qua", "qui", "sex"])
+    emails_intervalo_min: int = 10
+    # [[automacoes.email]]: nome, remetentes (trechos), assunto (palavras), contas (opcional)
+    email: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
 class TtsCfg:
     voz: str = "vozes/pt_BR-faber-medium.onnx"
     velocidade: float = 1.0
@@ -120,6 +139,8 @@ class Config:
     cerebro: CerebroCfg = field(default_factory=CerebroCfg)
     ativacao: AtivacaoCfg = field(default_factory=AtivacaoCfg)
     noticias: NoticiasCfg = field(default_factory=NoticiasCfg)
+    local: LocalCfg = field(default_factory=LocalCfg)
+    automacoes: AutomacoesCfg = field(default_factory=AutomacoesCfg)
     # [permissoes]: ferramenta -> "sempre" | "perguntar" | "nunca" (veja vox/registro.py)
     permissoes: dict[str, str] = field(default_factory=dict)
     raiz: Path = field(default_factory=Path.cwd)
@@ -140,6 +161,32 @@ def _mesclar(base: dict, extra: dict) -> dict:
     return saida
 
 
+DICAS = {
+    ("automacoes", "nome"): "as linhas de uma regra de e-mail precisam do cabeçalho [[automacoes.email]] antes delas",
+    ("automacoes", "remetentes"): "as linhas de uma regra de e-mail precisam do cabeçalho [[automacoes.email]] antes delas",
+    ("automacoes", "assunto"): "as linhas de uma regra de e-mail precisam do cabeçalho [[automacoes.email]] antes delas",
+    ("noticias", "url"): "cada fonte precisa do cabeçalho [[noticias.fontes]] antes de nome, categoria e url",
+}
+
+
+def _secao(classe, dados: dict, nome: str, avisos: list[str]):
+    """Monta a seção ignorando chaves desconhecidas, com um aviso claro em vez de quebrar."""
+    valores = dados.get(nome, {})
+    if not isinstance(valores, dict):
+        avisos.append(f"[{nome}] deveria ser uma seção; ignorada.")
+        return classe()
+    campos = set(classe.__dataclass_fields__)
+    estranhas = [k for k in valores if k not in campos]
+    for k in estranhas:
+        dica = DICAS.get((nome, k), f"essa opção não existe em [{nome}]")
+        avisos.append(f"[{nome}] {k} ignorado: {dica}.")
+    try:
+        return classe(**{k: v for k, v in valores.items() if k in campos})
+    except (TypeError, ValueError) as erro:
+        avisos.append(f"[{nome}] inválida ({erro}); usando os valores padrão.")
+        return classe()
+
+
 def carregar(caminho: str | Path = "config.toml") -> Config:
     """Lê config.toml (padrões, no Git) e, por cima, config.local.toml (seus ajustes, fora do Git)."""
     caminho = Path(caminho).resolve()
@@ -151,18 +198,27 @@ def carregar(caminho: str | Path = "config.toml") -> Config:
         dados = _mesclar(dados, tomllib.loads(local.read_text(encoding="utf-8")))
     if not dados:
         return Config(raiz=caminho.parent)
-    return Config(
+    avisos: list[str] = []
+    noticias = dict(dados.get("noticias", {}))
+    if not noticias.get("fontes"):
+        noticias.pop("fontes", None)     # sem fontes próprias, usa as padrão
+    cfg = Config(
         nome=dados.get("assistente", {}).get("nome", "Vox"),
-        claude=ClaudeCfg(**dados.get("claude", {})),
-        stt=SttCfg(**dados.get("stt", {})),
-        mic=MicCfg(**dados.get("microfone", {})),
-        tts=TtsCfg(**dados.get("tts", {})),
-        gui=GuiCfg(**dados.get("interface", {})),
-        memoria=MemoriaCfg(**dados.get("memoria", {})),
-        contas=ContasCfg(**dados.get("contas", {})),
-        cerebro=CerebroCfg(**dados.get("cerebro", {})),
-        ativacao=AtivacaoCfg(**dados.get("ativacao", {})),
-        noticias=NoticiasCfg(**{k: v for k, v in dados.get("noticias", {}).items() if v or k != "fontes"}),
+        claude=_secao(ClaudeCfg, dados, "claude", avisos),
+        stt=_secao(SttCfg, dados, "stt", avisos),
+        mic=_secao(MicCfg, dados, "microfone", avisos),
+        tts=_secao(TtsCfg, dados, "tts", avisos),
+        gui=_secao(GuiCfg, dados, "interface", avisos),
+        memoria=_secao(MemoriaCfg, dados, "memoria", avisos),
+        contas=_secao(ContasCfg, dados, "contas", avisos),
+        cerebro=_secao(CerebroCfg, dados, "cerebro", avisos),
+        ativacao=_secao(AtivacaoCfg, dados, "ativacao", avisos),
+        local=_secao(LocalCfg, dados, "local", avisos),
+        automacoes=_secao(AutomacoesCfg, dados, "automacoes", avisos),
+        noticias=_secao(NoticiasCfg, {"noticias": noticias}, "noticias", avisos),
         permissoes={str(k): str(v) for k, v in dados.get("permissoes", {}).items()},
         raiz=caminho.parent,
     )
+    for aviso in avisos:
+        print(f"[vox] Config: {aviso}")
+    return cfg

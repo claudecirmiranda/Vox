@@ -39,3 +39,14 @@ def test_limpa_markdown():
 
 def test_remove_bloco_de_codigo():
     assert limpar_para_fala("Exemplo: ```python\nprint(1)\n``` pronto.") == "Exemplo: pronto."
+
+
+def test_codigo_fica_so_na_tela():
+    from vox.fala import FatiadorDeFrases, limpar_para_fala
+
+    assert limpar_para_fala("Edite o `config.toml` agora.") == "Edite o config.toml agora."
+    assert limpar_para_fala("Rode `pip install -e .` e pronto.") == "Rode e pronto."
+    f = FatiadorDeFrases()
+    frases = f.alimentar("Deixei o comando na tela. ```bash\ncd pasta.\n\ngit push. \n``` Depois me avise se deu certo. ")
+    frases += f.finalizar()
+    assert frases == ["Deixei o comando na tela.", "Depois me avise se deu certo."]

@@ -4,7 +4,7 @@
 
 Um assistente pessoal por voz, inspirado no [OpenJarvis](https://openjarvis.stanford.edu), em que o raciocínio fica com o **Claude Code**, autenticado no plano Claude que você já assina, e a escuta e a fala rodam **localmente**.
 
-> Status: **v0.9: voz, interface com orbe, memória, agenda e e-mail (Google e Microsoft), cérebro de projetos importado do Claude, entregas com pré-visualização, skills e permissões configuráveis.** Wake word e barge-in por voz entram nas próximas fases (veja o roadmap).
+> Status: **v0.10: voz, interface com orbe, memória, agenda e e-mail (Google e Microsoft), cérebro de projetos importado do Claude, entregas com pré-visualização, skills e permissões configuráveis.** Wake word e barge-in por voz entram nas próximas fases (veja o roadmap).
 
 ## Como funciona
 
@@ -152,6 +152,21 @@ Diga "Vox, notícias do dia" (ou de um tema: "notícias de economia") ou clique 
 
 As notícias vêm de feeds RSS baixados no seu computador e guardados por 20 minutos. Abrir e navegar no mosaico não gasta o plano; só o resumo passa pelo Claude. As fontes padrão são g1, ge, Agência Brasil e BBC News Brasil. Para trocar, liste as suas em `[[noticias.fontes]]` no `config.local.toml` (veja o exemplo no `config.toml`).
 
+## Modelo local e automações
+
+O Vox usa um modelo local, rodando no seu computador pelo [Ollama](https://ollama.com), sempre que dá, e deixa o Claude para o que o local não consegue. Nesta versão, o modelo local cuida das automações; na conversa, entra numa próxima versão.
+
+1. Instale o Ollama e baixe um modelo pequeno: `ollama pull qwen2.5:3b`.
+2. Meça no seu computador: `python -m vox --testar-local qwen2.5:3b llama3.2:3b`. A bancada mede tempo e acertos em três usos reais: resumo da manhã, aviso de e-mail (com uma tentativa de injeção) e a decisão entre responder no computador ou chamar o Claude. Escolha o modelo em `[local]`.
+3. Teste uma automação agora: `python -m vox --rodar rotina_manha`.
+4. Deixe o serviço rodando: `python -m vox --instalar-servico` coloca um atalho na pasta Inicializar do Windows (não precisa de administrador) e já inicia o serviço, sem janela. O registro fica em `dados/automacoes/servico.log`; só roda um serviço por vez. Para tirar: `--desinstalar-servico`.
+
+**Rotina da manhã** (08:00, de segunda a sexta, em `[automacoes]`): agenda do dia, tarefas vencidas e da semana no quadro e uma manchete por categoria. Se o computador estava desligado às 8h, ela sai quando ele ligar, até 4 horas depois.
+
+**Gatilhos de e-mail**: a cada 10 minutos, o serviço confere os e-mails não lidos das contas conectadas e avisa os que casam com uma regra (`[[automacoes.email]]`, por remetente e por palavras no assunto). Na primeira verificação, avisa só os que chegaram nas últimas 24 horas (até cinco); para conferir de novo do zero, use `python -m vox --rodar emails --reprocessar`.
+
+Cada automação sai como notificação do Windows e, se a janela do Vox estiver aberta, aparece na tela e é falada. As automações só leem: nada é enviado, apagado ou alterado. O modelo local não recebe ferramentas, e o conteúdo dos e-mails é tratado como não confiável. Se o Ollama estiver desligado, o Vox monta um texto simples sem modelo, sem chamar o Claude escondido. Veja as últimas execuções com `python -m vox --automacoes`.
+
 ## Quadro de tarefas
 
 Um kanban dentro do Vox, com as colunas A fazer, Fazendo, Aguardando e Feito, para planejar o trabalho sem depender de sistemas da empresa. Cada tarefa tem título, projeto do cérebro, prazo e uma nota.
@@ -207,7 +222,9 @@ workspace/CLAUDE.md   # persona do assistente
 - [x] **Fase 3 (parcial):** interface gráfica (pywebview) em tela cheia, com orbe que reage à voz
 - [x] **Fase 4:** agenda e e-mail (Google e Microsoft) e rotina de resumo do dia
 - [x] **Fase 5 (antecipada na v0.4):** memória de longo prazo, continuidade e monitor de uso do plano
-- [ ] **Próximos:** abstração de provedores e roteador local (Ollama), abstração de provedores (Claude e modelos locais)
+- [ ] **Próximos:** roteador local na conversa (Ollama para o simples, Claude para o resto) e abstração de provedores, abstração de provedores (Claude e modelos locais)
+- [x] **v0.10:** modelo local (Ollama), serviço de automações, rotina da manhã, gatilhos de e-mail e bancada de modelos
+- [x] **v0.9.5:** legenda sincronizada com a fala; textos selecionáveis e comandos com botão de copiar
 - [x] **v0.9.4:** mosaico de notícias com resumo pelo Vox
 - [x] **v0.9.3:** enviar arquivos pela interface (clipe ou arrastar), direto para a pasta do projeto
 - [x] **v0.9.2:** criar projetos e ligar conversas pelo Vox

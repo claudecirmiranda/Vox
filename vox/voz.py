@@ -99,7 +99,7 @@ class Voz:
                 continue
             audio, taxa = self.sintetizar(item)
             if audio.size and not self._parar.is_set():
-                if self.ao_falar:
-                    self.ao_falar(envelope(audio, taxa), ENVELOPE_FPS)
+                if self.ao_falar:   # a interface sincroniza a legenda com esta frase
+                    self.ao_falar(envelope(audio, taxa), ENVELOPE_FPS, item, audio.size / taxa)
                 sd.play(audio, taxa)
                 sd.wait()

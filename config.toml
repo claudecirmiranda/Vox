@@ -90,8 +90,8 @@ pasta = "workspace/cerebro"
 # "botao": clique no microfone para falar. "palavra": o microfone fica aberto e o Vox
 # atende quando você diz o nome dele ("Vox, que horas são?"). Nada sai do computador
 # para reconhecer o nome; só o comando vai ao Claude.
-modo = "palavra"
-palavras = ["vox", "voks", "vocs", "vós", "voz"]
+modo = "botao"
+palavras = ["vox", "voks", "vocs", "vós"]
 modelo = "tiny"          # Whisper pequeno, só para reconhecer o nome
 # Interromper o Vox enquanto ele fala: "palavra" (diga "Vox"), "voz" (qualquer fala,
 # só com fone de ouvido) ou "nao"
@@ -108,3 +108,24 @@ espera_comando_s = 8
 # url = "https://agenciabrasil.ebc.com.br/rss/ultimasnoticias/feed.xml"
 por_categoria = 8
 validade_min = 20
+
+[local]
+# Modelo local (Ollama: https://ollama.com). O Vox usa o local sempre que dá.
+# Instale o Ollama, baixe um modelo (ex.: ollama pull qwen2.5:3b) e compare com:
+#   python -m vox --testar-local qwen2.5:3b llama3.2:3b
+host = "http://localhost:11434"     # outra máquina da rede: "http://192.168.0.10:11434"
+modelo = "qwen2.5:3b"
+modelo_automacoes = ""              # vazio = o mesmo; automações toleram um modelo maior
+timeout_s = 180
+
+[automacoes]
+# Rodam no serviço (python -m vox --servico ou --instalar-servico), mesmo com a janela fechada.
+rotina_manha = "08:00"              # "" desliga
+dias = ["seg", "ter", "qua", "qui", "sex"]
+emails_intervalo_min = 10
+# Gatilhos de e-mail: avisa quando chegar e-mail não lido que casa com a regra.
+# remetentes = trechos do remetente; assunto = palavras no assunto (qualquer uma serve).
+[[automacoes.email]]
+nome = "Banco"
+remetentes = ["@inter.co"]
+assunto = ["fatura", "boleto","pix","extrato"]

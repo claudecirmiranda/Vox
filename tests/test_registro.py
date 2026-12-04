@@ -84,3 +84,12 @@ def test_hook_respeita_nunca_e_sempre(tmp_path):
     opcoes = c._opcoes(None)
     assert "Bash" in opcoes.disallowed_tools and "Write" in opcoes.allowed_tools
     assert "mcp__vox__lembrar" in opcoes.allowed_tools and "Edit" not in opcoes.allowed_tools
+
+
+def test_config_com_erro_avisa_em_vez_de_quebrar(tmp_path, capsys):
+    (tmp_path / "config.toml").write_text('[automacoes]\nrotina_manha = "07:30"\nnome = "Banco"\n'
+                                          'remetentes = ["@inter.co"]\n[stt]\ninexistente = 1\n', encoding="utf-8")
+    cfg = carregar(tmp_path / "config.toml")
+    assert cfg.automacoes.rotina_manha == "07:30" and cfg.automacoes.email == []
+    saida = capsys.readouterr().out
+    assert "[[automacoes.email]]" in saida and "[stt] inexistente ignorado" in saida

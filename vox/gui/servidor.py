@@ -53,6 +53,7 @@ class ServidorGui:
         self.app.router.add_get("/ws", self._ws)
         self.app.router.add_get("/entrega/{caminho:.+}", self._entrega)
         self.app.router.add_post("/anexo", self._anexo)
+        self.app.router.add_post("/automacao", self._automacao)
         self.token = secrets.token_urlsafe(16)
         self._runner: web.AppRunner | None = None
         self._tarefas: set[asyncio.Task] = set()
@@ -99,6 +100,27 @@ class ServidorGui:
         html = PAGINA.read_text(encoding="utf-8").replace("{{NOME}}", self.cfg.nome).replace("{{TOKEN}}", self.token)
         return web.Response(text=html, content_type="text/html")
 
+    async def _automacao(self, req: web.Request) -> web.Response:
+        """POST /automacao?t=<token> {titulo, texto, falar}: aviso do serviço de automações."""
+        if not secrets.compare_digest(req.query.get("t", ""), self.token):
+            raise web.HTTPForbidden()
+        dados = await req.json()
+        await self.assistente.aviso_automacao(str(dados.get("titulo", ""))[:120], str(dados.get("texto", ""))[:2000],
+                                              bool(dados.get("falar", True)))
+        return web.json_response({"ok": True})
+
+    def _gravar_endereco(self, remover: bool = False) -> None:
+        """dados/gui.json: porta e token desta execução, para o serviço de automações avisar a janela."""
+        arquivo = self.assistente.cfg.caminho(self.assistente.cfg.memoria.pasta_dados) / "gui.json"
+        try:
+            if remover:
+                arquivo.unlink(missing_ok=True)
+            else:
+                arquivo.parent.mkdir(parents=True, exist_ok=True)
+                arquivo.write_text(json.dumps({"porta": self.porta, "token": self.token}), encoding="utf-8")
+        except OSError:
+            pass
+
     async def _anexo(self, req: web.Request) -> web.Response:
         """POST /anexo?t=<token>, multipart com o campo "arquivo": guarda em workspace/recebidos/."""
         if not secrets.compare_digest(req.query.get("t", ""), self.token):
@@ -143,6 +165,7 @@ class ServidorGui:
             "tipo": "boas_vindas",
             "nome": self.cfg.nome,
             "mic": self.assistente.mic is not None,
+            "voz": self.assistente.voz is not None,
             "historico": self.historico,
             "sessao": self.ultimos.get("sessao"),
             "uso": self.ultimos.get("uso"),
@@ -223,9 +246,11 @@ class ServidorGui:
         self._runner = web.AppRunner(self.app)
         await self._runner.setup()
         await web.TCPSite(self._runner, "127.0.0.1", self.porta).start()
+        self._gravar_endereco()
         return f"http://127.0.0.1:{self.porta}/"
 
     async def encerrar(self) -> None:
+        self._gravar_endereco(remover=True)
         for ws in list(self.clientes):
             await ws.close()
         if self._runner:

@@ -113,6 +113,30 @@
     padding-top: 1.2em;
   }
   .resposta::-webkit-scrollbar { display: none; }
+  .resposta, .lista, .zoom-texto, .pergunta { -webkit-user-select: text; user-select: text; }
+  .dica-codigo {
+    margin-top: 10px; padding: 6px 14px; border-radius: 999px; font-size: 0.875rem;
+    color: #CFE0FF; background: rgba(111, 168, 255, 0.14); border: 1px solid rgba(111, 168, 255, 0.3);
+  }
+  .dica-codigo:hover { background: rgba(111, 168, 255, 0.22); }
+  /* mensagens: código com botão de copiar */
+  .lista .h-vox { position: relative; }
+  .lista .h-vox code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.875em;
+    background: rgba(255, 255, 255, 0.08); padding: 1px 5px; border-radius: 5px; }
+  .bloco-codigo { position: relative; margin: 8px 0; }
+  .bloco-codigo pre {
+    margin: 0; padding: 12px 14px; padding-right: 76px; border-radius: 10px; overflow-x: auto; white-space: pre;
+    background: rgba(0, 0, 0, 0.35); border: 1px solid var(--vidro-borda);
+  }
+  .lista .h-vox .bloco-codigo pre code { background: none; padding: 0; font-size: 0.8125rem; line-height: 1.5; }
+  .copiar {
+    font-size: 0.75rem; font-weight: 600; color: var(--texto-suave); padding: 4px 9px; border-radius: 7px;
+    background: rgba(255, 255, 255, 0.07); border: 1px solid var(--vidro-borda);
+  }
+  .copiar:hover { color: var(--texto); background: rgba(255, 255, 255, 0.14); }
+  .bloco-codigo .copiar { position: absolute; top: 8px; right: 8px; }
+  .h-vox > .copiar.tudo { display: block; margin-top: 6px; opacity: 0; transition: opacity 0.15s; }
+  .h-vox:hover > .copiar.tudo, .h-vox:focus-within > .copiar.tudo { opacity: 1; }
   .resposta.vazia { color: var(--texto-fraco); font-size: 1.125rem; }
   .resposta.gerando::after {
     content: "";
@@ -507,6 +531,7 @@
       <p class="atividade" id="atividade"></p>
       <p class="pergunta" id="pergunta"></p>
       <p class="resposta vazia" id="resposta">Pergunte alguma coisa por texto ou pelo microfone.</p>
+      <button type="button" class="dica-codigo" id="dica-codigo" hidden>Há um comando nesta resposta. Abrir para copiar</button>
       <p class="aviso-linha" id="aviso"></p>
     </section>
   </main>
@@ -660,6 +685,72 @@
     if (valor !== "falando") envelope = null;
   }
 
+  // ---------- copiar e formatar mensagens ----------
+  async function copiar(texto, botao) {
+    try { await navigator.clipboard.writeText(texto); }
+    catch {
+      const t = document.createElement("textarea");
+      t.value = texto; t.style.position = "fixed"; t.style.opacity = "0";
+      document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove();
+    }
+    if (botao) { const antes = botao.textContent; botao.textContent = "Copiado"; setTimeout(() => botao.textContent = antes, 1400); }
+  }
+  function botaoCopiar(texto, classe = "") {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "copiar " + classe; b.textContent = "Copiar";
+    b.addEventListener("click", e => { e.stopPropagation(); copiar(texto, b); });
+    return b;
+  }
+  function textoComCodigoInline(no, texto) {
+    texto.split(/(`[^`\n]+`)/).forEach(parte => {
+      if (/^`[^`]+`$/.test(parte)) { const c = document.createElement("code"); c.textContent = parte.slice(1, -1); no.appendChild(c); }
+      else if (parte) no.appendChild(document.createTextNode(parte));
+    });
+  }
+  function formatarMensagem(no, texto) {
+    no.textContent = "";
+    texto.split(/(```[^\n]*\n?[\s\S]*?(?:```|$))/).forEach(parte => {
+      const m = parte.match(/^```[^\n]*\n?([\s\S]*?)(?:```)?$/);
+      if (m && parte.startsWith("```")) {
+        const codigo = m[1].replace(/\n$/, "");
+        const bloco = document.createElement("div"); bloco.className = "bloco-codigo";
+        const pre = document.createElement("pre"), c = document.createElement("code");
+        c.textContent = codigo; pre.appendChild(c); bloco.append(pre, botaoCopiar(codigo));
+        no.appendChild(bloco);
+      } else {
+        const limpo = parte.replace(/^\s*\n|\n\s*$/g, "");   // sem linhas vazias encostadas nos blocos
+        if (limpo) textoComCodigoInline(no, limpo);
+      }
+    });
+    if (texto.trim()) no.appendChild(botaoCopiar(texto.trim(), "tudo"));
+  }
+  const temCodigo = t => /```|`[^`\n]*\s[^`\n]*`|`[^`\n]{31,}`/.test(t);
+
+  // ---------- legenda sincronizada com a fala ----------
+  let temVoz = false, legenda = "", fila = [], digitando = null;
+  function mostrarLegenda() {
+    const r = el("resposta");
+    r.classList.remove("vazia", "gerando");
+    r.textContent = legenda;
+    r.scrollTop = r.scrollHeight;
+  }
+  function terminarDigitacao() {
+    if (digitando) { clearInterval(digitando.timer); legenda = digitando.alvo; digitando = null; }
+    while (fila.length) { const f = fila.shift(); legenda = (legenda ? legenda + " " : "") + f.texto; }
+    mostrarLegenda();
+  }
+  function digitar(texto, duracao) {
+    terminarDigitacao();                       // a frase anterior acabou de tocar
+    const base = legenda ? legenda + " " : "", inicio = performance.now();
+    const ms = Math.max(400, duracao * 1000 * 0.92);
+    digitando = { alvo: base + texto, timer: setInterval(() => {
+      const k = Math.min(1, (performance.now() - inicio) / ms);
+      legenda = base + texto.slice(0, Math.ceil(texto.length * k));
+      mostrarLegenda();
+      if (k >= 1) { clearInterval(digitando.timer); digitando = null; }
+    }, 33) };
+  }
+
   function mostrarResposta() {
     const r = el("resposta");
     r.classList.toggle("vazia", false);
@@ -682,6 +773,7 @@
     switch (ev.tipo) {
       case "boas_vindas":
         temMic = ev.mic;
+        temVoz = !!ev.voz;
         el("mic").title = temMic ? "Falar" : "Microfone desligado (inicie sem --texto)";
         el("lista").querySelectorAll("p:not(#lista-vazia)").forEach(n => n.remove());
         itemHistorico = null;
@@ -697,12 +789,17 @@
         if (respostaAtual) mostrarResposta();
         definirEstado("ocioso");
         break;
-      case "estado": definirEstado(ev.valor); break;
+      case "estado":
+        definirEstado(ev.valor);
+        if (ev.valor === "ocioso" && !reproduzindo && (digitando || fila.length)) terminarDigitacao();
+        break;
       case "usuario":
         el("pergunta").textContent = ev.texto;
         el("aviso").textContent = "";
         el("atividade").textContent = "";
         respostaAtual = ""; gerando = !reproduzindo; itemHistorico = null; inicioItem = 0;
+        if (digitando) { clearInterval(digitando.timer); digitando = null; }
+        legenda = ""; fila = []; el("dica-codigo").hidden = true;
         el("resposta").textContent = "";
         noHistorico("h-usuario", ev.texto);
         break;
@@ -714,18 +811,25 @@
         respostaAtual += ev.texto;
         if (!itemHistorico) itemHistorico = noHistorico("h-vox", "");
         itemHistorico.textContent = respostaAtual.slice(inicioItem).trim();
-        if (!reproduzindo) mostrarResposta();
+        if (!reproduzindo && !temVoz) mostrarResposta();
+        else if (!reproduzindo && !legenda) { el("resposta").classList.add("gerando"); el("resposta").classList.remove("vazia"); }
         break;
       case "fim":
         if (resumindo) { resumindo = null; el("zoom-resumir").disabled = false; }
         gerando = false;
         respostaAtual = respostaAtual.trim();
-        if (!reproduzindo) mostrarResposta();
+        if (reproduzindo || !temVoz) mostrarResposta();
+        else if (!legenda) el("resposta").classList.remove("gerando");
+        if (itemHistorico) formatarMensagem(itemHistorico, respostaAtual.slice(inicioItem).trim());
+        if (!reproduzindo && temCodigo(respostaAtual)) el("dica-codigo").hidden = false;
         itemHistorico = null;
         if (ev.primeira_frase_s != null)
           el("metrica").textContent = `Primeira frase em ${ev.primeira_frase_s.toFixed(1).replace(".", ",")} s`;
         break;
-      case "fala": envelope = { valores: ev.envelope, fps: ev.fps, t0: performance.now() }; break;
+      case "fala":
+        envelope = { valores: ev.envelope, fps: ev.fps, t0: performance.now() };
+        if (ev.texto && !reproduzindo) digitar(ev.texto, ev.duracao || 0);
+        break;
       case "aviso":
         if (!reproduzindo) el("aviso").textContent = ev.texto;
         noHistorico("h-aviso", ev.texto);
@@ -746,6 +850,15 @@
       case "entrega": receberEntrega(ev.item, reproduzindo); break;
       case "quadro": quadro = ev; desenharQuadro(); break;
       case "projetos": preencherProjetos(ev.nomes); break;
+      case "automacao":
+        noHistorico("h-usuario", `⏰ ${ev.titulo}`);
+        formatarMensagem(noHistorico("h-vox", ""), ev.texto);
+        if (!reproduzindo) {
+          el("pergunta").textContent = `⏰ ${ev.titulo}`;
+          if (!temVoz) { legenda = ev.texto; mostrarLegenda(); }
+          else { legenda = ""; el("resposta").textContent = ""; }
+        }
+        break;
       case "noticias_carregando": noticias.carregando = true; if (mosaicoAberto()) desenharMosaico(); break;
       case "noticias":
         noticias = ev;
@@ -869,6 +982,7 @@
   el("btn-uso").addEventListener("click", () => alternarPainel("painel-uso"));
   el("fechar-uso").addEventListener("click", () => alternarPainel("painel-uso", false));
   el("btn-quadro").addEventListener("click", () => alternarPainel("painel-quadro"));
+  el("dica-codigo").addEventListener("click", () => alternarPainel("historico", true));
 
   // ---------- mosaico de notícias ----------
   let noticias = { categorias: [], itens: [] }, filtro = "", noticiaZoom = null, resumindo = null;

@@ -191,12 +191,45 @@ def run() -> None:
     p.add_argument("--desconectar", choices=["google", "microsoft", "trabalho"], help="remover a autorização de uma conta")
     p.add_argument("--contas", action="store_true", help="mostrar as contas conectadas")
     p.add_argument("--permissoes", action="store_true", help="mostrar a política de cada ferramenta")
+    p.add_argument("--servico", action="store_true", help="rodar o serviço de automações (sem janela)")
+    p.add_argument("--instalar-servico", action="store_true", help="iniciar o serviço sozinho no login do Windows")
+    p.add_argument("--desinstalar-servico", action="store_true", help="remover o início automático do serviço")
+    p.add_argument("--rodar", metavar="AUTOMACAO", help="rodar uma automação agora: rotina_manha ou emails")
+    p.add_argument("--reprocessar", action="store_true", help="com --rodar emails: esquecer os e-mails já vistos")
+    p.add_argument("--automacoes", action="store_true", help="mostrar as últimas execuções das automações")
+    p.add_argument("--testar-local", nargs="*", metavar="MODELO", help="medir o modelo local (Ollama)")
     p.add_argument("--testar-ativacao", action="store_true", help="testar o reconhecimento do nome (wake word)")
     p.add_argument("--importar-claude", metavar="EXPORT", help="importar a exportação do Claude (conversations-000.zip, a pasta dos zips ou o zip antigo)")
     p.add_argument("--navegador", action="store_true", help="com --gui: usar o navegador em vez da janela")
     args = p.parse_args()
     if args.importar_claude:
         importar_claude(cfgmod.carregar(args.config), args.importar_claude)
+        return
+    if args.servico or args.instalar_servico or args.desinstalar_servico or args.rodar or args.automacoes:
+        from .automacoes import Registro
+        from .automacoes import servico as srv
+
+        cfg = cfgmod.carregar(args.config)
+        if args.instalar_servico or args.desinstalar_servico:
+            srv.instalar(cfg, remover=args.desinstalar_servico)
+        elif args.rodar:
+            asyncio.run(srv.rodar_uma(cfg, args.rodar, args.reprocessar))
+        elif args.automacoes:
+            itens = Registro(cfg.caminho(cfg.memoria.pasta_dados) / "automacoes").recentes(15)
+            for i in itens:
+                print(f"{i['quando'][:16].replace('T', ' ')}  {i['titulo']}  [{i['motor']}]\n    {i['texto'][:200]}")
+            if not itens:
+                print("[vox] Nenhuma automação rodou ainda. Teste com: python -m vox --rodar rotina_manha")
+        else:
+            try:
+                asyncio.run(srv.servico(cfg))
+            except KeyboardInterrupt:
+                pass
+        return
+    if args.testar_local is not None:
+        from .bancada import rodar
+
+        rodar(cfgmod.carregar(args.config), args.testar_local)
         return
     if args.testar_ativacao:
         testar_ativacao(cfgmod.carregar(args.config))

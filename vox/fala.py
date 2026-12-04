@@ -18,8 +18,9 @@ _ABREVIACOES = {"sr.", "sra.", "dr.", "dra.", "prof.", "etc.", "ex.", "p.", "pá
 def limpar_para_fala(texto: str) -> str:
     """Remove marcações que o sintetizador leria literalmente."""
     t = texto
-    t = re.sub(r"```.*?```", " ", t, flags=re.S)          # blocos de código
-    t = re.sub(r"`([^`]*)`", r"\1", t)                      # código inline
+    t = re.sub(r"```.*?(```|$)", " ", t, flags=re.S)      # blocos de código: ficam só na tela
+    # código inline: palavras curtas ("config.toml") são faladas; comandos ficam só na tela
+    t = re.sub(r"`([^`]*)`", lambda m: m.group(1) if len(m.group(1)) <= 30 and " " not in m.group(1) else " ", t)
     t = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", t)        # links/imagens markdown
     t = re.sub(r"https?://\S+", "", t)                      # URLs soltas
     t = re.sub(r"^\s{0,3}#{1,6}\s*", "", t, flags=re.M)     # títulos
@@ -42,6 +43,8 @@ class FatiadorDeFrases:
         frases: list[str] = []
         inicio = 0
         for m in _FIM_FRASE.finditer(self._buffer):
+            if self._buffer[:m.start()].count("```") % 2:
+                continue  # dentro de um bloco de código: espera ele fechar
             candidata = self._buffer[inicio:m.start()].strip()
             ultima_palavra = candidata.rsplit(" ", 1)[-1].lower() if candidata else ""
             if len(candidata) < self._minimo or ultima_palavra in _ABREVIACOES:

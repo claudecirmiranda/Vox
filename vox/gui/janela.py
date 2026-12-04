@@ -101,6 +101,7 @@ def abrir(cfg: Config, usar_voz: bool, usar_mic: bool, navegador: bool = False) 
             api._janela = webview.create_window(
                 cfg.nome, url["valor"], width=1100, height=760, min_size=(420, 560),
                 fullscreen=cfg.gui.tela_cheia, background_color="#0B1020", js_api=api,
+                text_select=True,   # permite selecionar e copiar textos (comandos, respostas)
             )
             print("[vox] Feche a janela ou aperte Ctrl+C aqui para encerrar.")
             webview.start()

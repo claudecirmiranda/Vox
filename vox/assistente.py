@@ -8,7 +8,7 @@ Eventos emitidos:
     {"tipo": "estado",  "valor": "ocioso" | "ouvindo" | "pensando" | "falando"}
     {"tipo": "usuario", "texto": str}
     {"tipo": "delta",   "texto": str}               # pedaço da resposta (streaming)
-    {"tipo": "fala",    "envelope": [float], "fps": int}   # frase começando a tocar
+    {"tipo": "fala",    "envelope": [float], "fps": int, "texto": str, "duracao": float}   # frase começando a tocar
     {"tipo": "fim",     "primeira_frase_s": float | None, "custo_usd": float | None}
     {"tipo": "aviso",   "texto": str}
     {"tipo": "permissao", "id": str, "titulo": str, "detalhe": str, "ferramenta": str}
@@ -274,6 +274,19 @@ class Assistente:
         if fut and not fut.done():
             fut.set_result((permitir, "" if permitir else "O usuário negou esta ação.", sempre))
 
+    async def aviso_automacao(self, titulo: str, texto: str, falar: bool = True) -> None:
+        """Aviso do serviço de automações: aparece na tela e, se der, é falado."""
+        self._emitir({"tipo": "automacao", "titulo": titulo, "texto": texto})
+        if not (falar and self.voz) or self.ocupado:
+            return     # sem voz, ou o Vox está no meio de outra resposta: fica só o aviso
+        async with self._turno:
+            self._interrompido = False
+            fatiador = FatiadorDeFrases()
+            for frase in fatiador.alimentar(texto + " ") + fatiador.finalizar():
+                self._falar(frase)
+            await asyncio.to_thread(self.voz.aguardar)
+            self._estado("ocioso")
+
     def emitir_noticias(self, abrir: bool = False, categoria: str = "") -> None:
         self._emitir({"tipo": "noticias", "abrir": abrir, "categoria": categoria,
                       **self.cerebro.noticias.para_painel()})
@@ -394,11 +407,12 @@ class Assistente:
     def _estado(self, valor: str) -> None:
         self._emitir({"tipo": "estado", "valor": valor})
 
-    def _ao_falar_thread(self, env: list[float], fps: int) -> None:
-        """Chamado na thread de áudio: repassa o evento para o loop asyncio."""
+    def _ao_falar_thread(self, env: list[float], fps: int, frase: str = "", duracao: float = 0.0) -> None:
+        """Chamado na thread de áudio quando uma frase começa a tocar: legenda e orbe sincronizados."""
         if self._loop:
             self._loop.call_soon_threadsafe(self._emitir, {"tipo": "estado", "valor": "falando"})
-            self._loop.call_soon_threadsafe(self._emitir, {"tipo": "fala", "envelope": env, "fps": fps})
+            self._loop.call_soon_threadsafe(self._emitir, {"tipo": "fala", "envelope": env, "fps": fps,
+                                                           "texto": frase, "duracao": round(duracao, 3)})
 
 
 def descrever_acao(ferramenta: str, entrada: dict[str, Any]) -> tuple[str, str]:
